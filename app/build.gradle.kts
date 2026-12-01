@@ -14,7 +14,9 @@ val allowUnsigned = providers.gradleProperty("thorAllowUnsigned").orNull == "tru
 
 android {
     namespace = "app.foldcade.thor"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = "app.foldcade.thor"
         minSdk = 33

@@ -106,8 +106,8 @@ survives process death and reboot; Foldcade ends abandoned overrides on Home.
 
 ## Build and releases
 
-Use JDK 21, Android SDK platform 37.0 and build tools 37.0.0. The checked-in
-Gradle 9.6.0 wrapper uses AGP 9.4.1. There are no third-party runtime libraries.
+Use JDK 21, Android SDK platform 37.2 and build tools 37.0.0. The checked-in
+Gradle 9.9.3 wrapper uses AGP 9.5.3. There are no third-party runtime libraries.
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
