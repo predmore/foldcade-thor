@@ -74,7 +74,8 @@ allow-list includes these paths and their ancestors for navigation.
   Other files in `keys/` stay hidden.
 - Read `nand/user/save/`. Write only a 16-hex title folder and its contents
   beneath a legacy storage ID and profile or an account UUID. On a fresh
-  install those storage, account and profile folders can be created, empty.
+  install the `nand/user`, `nand/user/save`, storage, account and profile folders
+  can be created, empty.
   Lock, work, device and recovery siblings stay read-only.
 - Call `saves.status` on the saves authority with argument `hokkaido` and
   optional string extra `title`. Check `ok`, `root`, `installed`, `running`,

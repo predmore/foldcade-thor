@@ -48,13 +48,17 @@ public class SaveBridgeTest {
         assertTrue(profile.creatableFolder());
         assertTrue(SavePath.parse("hokkaido:nand/user/save/account").creatableFolder());
         assertTrue(SavePath.parse("hokkaido:nand/user/save").acceptsFolders());
-        assertFalse(SavePath.parse("hokkaido:nand/user/save").creatableFolder());
+        assertTrue(SavePath.parse("hokkaido:nand/user/save").creatableFolder());
+        assertTrue(SavePath.parse("hokkaido:nand/user").creatableFolder());
+        assertTrue(SavePath.parse("hokkaido:nand").acceptsFolders());
+        assertFalse(SavePath.parse("hokkaido:nand").creatableFolder());
         assertFalse(storage.writable());
         assertFalse(profile.writable());
         new Request(Op.MKDIR, profile, "");
         assertThrows(SecurityException.class, () -> new Request(Op.CREATE, profile, ""));
         assertThrows(SecurityException.class, () -> new Request(Op.DELETE, profile, ""));
-        assertThrows(SecurityException.class, () -> new Request(Op.MKDIR, SavePath.parse("hokkaido:nand/user/save"), ""));
+        assertThrows(SecurityException.class, () -> new Request(Op.MKDIR, SavePath.parse("hokkaido:nand"), ""));
+        assertThrows(SecurityException.class, () -> new Request(Op.CREATE, SavePath.parse("hokkaido:nand/user/save"), ""));
     }
     @Test public void temporaryCopiesStayOutOfTitleFolders() {
         assertEquals(profile, title.staging());

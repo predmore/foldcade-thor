@@ -76,12 +76,13 @@ record SavePath(String root, String path) {
     static boolean validTitle(String name) { return name.matches("[a-fA-F0-9]{16}"); }
     boolean writable() { return title() != null; }
     void requireWritable() { if (!writable()) throw new SecurityException("Read-only save path"); }
-    /** A storage, account or profile folder: a restore on a fresh install may create one, and nothing else here. */
+    /** The user partition, saves, storage, account or profile folder: a restore on a fresh install may create one, and nothing else here. */
     boolean creatableFolder() {
-        return path.matches(SAVES + "/(?:[a-fA-F0-9]{16}|account)") || profile();
+        return path.equals("nand/user") || path.equals(SAVES)
+            || path.matches(SAVES + "/(?:[a-fA-F0-9]{16}|account)") || profile();
     }
     /** Where new folders may be created: the save root, a storage id or account folder, a profile, or within a title. */
-    boolean acceptsFolders() { return path.equals(SAVES) || creatableFolder() || writable(); }
+    boolean acceptsFolders() { return path.equals("nand") || creatableFolder() || writable(); }
     /**
      * The folder that holds a write's temporary copy: the profile above a title, so no title tree
      * ever contains one, or the parent of a creatable folder. Same filesystem, so rename stays atomic.
