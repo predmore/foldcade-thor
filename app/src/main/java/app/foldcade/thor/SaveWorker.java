@@ -24,7 +24,7 @@ public final class SaveWorker {
             Request request;
             try { request = Request.receive(in); } catch (EOFException e) { return; }
             Reply result;
-            try { result = new SaveWorker().execute(request); }
+            try { result = new SaveWorker(System.nanoTime() + DEADLINE_NANOS).execute(request); }
             catch (Exception e) {
                 out.writeUTF(e instanceof IllegalStateException ? e.getMessage() : "Save operation failed: " + e);
                 out.flush();
@@ -78,7 +78,15 @@ public final class SaveWorker {
         if (!dir && !path.readable()) throw new SecurityException("Not readable");
         return new Entry(path, dir, s.st_size, s.st_mtim.tv_sec * 1000 + s.st_mtim.tv_nsec / 1000000);
     }
+    /**
+     * The session gives up on a request after 30 s and kills the su client, but this process can
+     * outlive it. A write never lands after the caller was told it failed: publishing stops at 25 s.
+     */
+    private static final long DEADLINE_NANOS = 25_000_000_000L;
+    private final long deadline;
+    private SaveWorker(long deadline) { this.deadline = deadline; }
     private String base;
+    private SavePath.Root spec;
     private SaveBusy game;
     private String locks;
     private SaveBusy busy(SavePath title) throws Exception {
@@ -94,27 +102,69 @@ public final class SaveWorker {
         }
         return new SaveBusy(game.running(), game.title(), locked, journal);
     }
+    private static boolean missing(Exception e) {
+        return e instanceof ErrnoException errno && errno.errno == ENOENT || e instanceof FileNotFoundException;
+    }
     private static String text(String file) throws IOException {
         return new String(Files.readAllBytes(new File(file).toPath()), java.nio.charset.StandardCharsets.UTF_8);
     }
     private void game(String pkg) throws Exception {
+        String log = "";
         try (Dir dir = Dir.walk("/data/data/" + pkg + "/files")) {
             String file = dir.path + "/last-exit.txt";
-            String log = "";
             if (stat(file) != null) {
                 try (ParcelFileDescriptor fd = open(file, O_RDONLY);
                      InputStream input = new FileInputStream(fd.getFileDescriptor())) {
                     log = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
                 }
             }
-            game = SaveBusy.game(log, pid -> new File("/proc/" + pid).exists());
+        } catch (Exception e) {
+            if (!missing(e)) throw e; // A fresh install has no files folder yet: no game has run.
         }
+        game = SaveBusy.game(log, pid -> new File("/proc/" + pid).exists());
+        // Only Banana Native writes last-exit.txt. Its game process, or Hokkaido's own emulation
+        // activity, means a game holds its save in memory even when that record says otherwise.
+        if (!game.running() && (processAlive(spec.gameProcess()) || activityOpen(spec.emulationActivity())))
+            game = new SaveBusy(true, null, false, false);
+    }
+    static boolean processAlive(String name) {
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return false;
+        byte[] wanted = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (File proc : procs) {
+            if (!proc.getName().matches("[0-9]+")) continue;
+            try (InputStream in = new FileInputStream(new File(proc, "cmdline"))) {
+                byte[] head = in.readNBytes(wanted.length + 1);
+                if (head.length >= wanted.length && Arrays.equals(Arrays.copyOf(head, wanted.length), wanted)
+                        && (head.length == wanted.length || head[wanted.length] == 0)) return true;
+            } catch (IOException ignored) { /* The process ended while we looked. */ }
+        }
+        return false;
+    }
+    /** Android keeps an activity record while the game is open, also in the background. Fails closed. */
+    static boolean activityOpen(String component) throws IOException {
+        Process dump = new ProcessBuilder("/system/bin/dumpsys", "activity", "activities").redirectErrorStream(true).start();
+        try (InputStream in = dump.getInputStream()) {
+            String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if (dump.waitFor() != 0 || !text.contains("ACTIVITY MANAGER ACTIVITIES"))
+                throw new IllegalStateException("busy: cannot tell whether a game is running");
+            return SaveBusy.activityOpen(text, component);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("busy: cannot tell whether a game is running", e);
+        } finally { dump.destroy(); }
     }
     private SaveBusy status(String root, String title) throws Exception {
         if (title.isEmpty()) return game;
         SavePath saves = new SavePath(root, "nand/user/save");
         boolean locked = false, journal = false;
-        for (Entry storage : list(saves)) {
+        List<Entry> storages;
+        try { storages = list(saves); }
+        catch (Exception e) {
+            if (!missing(e)) throw e;
+            storages = List.of(); // Nothing saved yet, so nothing is locked or mid-commit.
+        }
+        for (Entry storage : storages) {
             if (!storage.directory()) continue;
             for (Entry profile : list(storage.path())) {
                 if (!profile.directory() || !profile.path().profile()) continue;
@@ -145,6 +195,7 @@ public final class SaveWorker {
     private Reply execute(Request request) throws Exception {
         SavePath path = request.path();
         SavePath.Root root = SavePath.ROOTS.get(path.root());
+        spec = root;
         base = root.base();
         Op op = request.op();
         String arg = request.arg();
@@ -164,7 +215,7 @@ public final class SaveWorker {
             } else {
                 Entry e = entry(path, old);
                 switch (op) {
-                    case DELETE -> remove(dest);
+                    case DELETE -> { removable(dest); remove(dest); }
                     case RENAME -> {
                         SavePath next = path.parent().child(arg);
                         next.requireWritable();
@@ -190,6 +241,20 @@ public final class SaveWorker {
         return new Reply(List.of(), null);
     }
 
+    /** Refuse the whole delete before touching anything, so a folder is never left half removed. */
+    private static void removable(String path) throws Exception {
+        StructStat s = stat(path);
+        if (s == null) throw new FileNotFoundException();
+        if (!S_ISDIR(s.st_mode)) return;
+        try (Dir dir = new Dir(path)) {
+            String[] names = new File(dir.path).list();
+            if (names == null) throw new IOException("Cannot list directory");
+            for (String name : names) {
+                SavePath.checkName(name);
+                removable(dir.path + "/" + name);
+            }
+        }
+    }
     private static void remove(String path) throws Exception {
         StructStat s = stat(path);
         if (s == null) throw new FileNotFoundException();
@@ -231,36 +296,61 @@ public final class SaveWorker {
         }
         return hash.digest();
     }
+    /**
+     * The temporary copy lives in the profile folder beside the title (see SavePath.staging), never
+     * inside it: Banana Native clones the whole title folder at each mount, and a stray file there
+     * would fail that clone or join the save. It takes the destination's owner, mode and label
+     * before any byte is written, so even a crash leaves nothing Hokkaido can't read.
+     */
     private void publish(Dir parent, String dest, boolean directory, String stage, SavePath path) throws Exception {
-        String tmp = parent.path + "/" + SavePath.TEMP_PREFIX + UUID.randomUUID();
-        if (directory) Os.mkdir(tmp, 0700);
-        ParcelFileDescriptor created = directory ? new Dir(tmp).fd : open(tmp, O_CREAT | O_EXCL | O_WRONLY);
-        boolean moved = false;
-        try (ParcelFileDescriptor file = created) {
-            if (stage != null) {
-                byte[] hash = copy(stage, tmp);
-                if (stat(stage).st_size != stat(tmp).st_size || !Arrays.equals(hash, copy(tmp, null)))
-                    throw new IOException("Save verification failed");
+        SavePath stagingPath = path.staging();
+        try (Dir staging = stagingPath.equals(path.parent()) ? null : Dir.walk(base + "/" + stagingPath.path())) {
+            String home = staging == null ? parent.path : staging.path;
+            clearLeftovers(home);
+            String tmp = home + "/" + SavePath.TEMP_PREFIX + UUID.randomUUID();
+            if (directory) Os.mkdir(tmp, 0700);
+            ParcelFileDescriptor created = directory ? new Dir(tmp).fd : open(tmp, O_CREAT | O_EXCL | O_WRONLY);
+            boolean moved = false;
+            try (ParcelFileDescriptor file = created) {
+                StructStat p = Os.fstat(parent.fd.getFileDescriptor());
+                FileDescriptor fd = file.getFileDescriptor();
+                Os.fchown(fd, p.st_uid, p.st_gid);
+                Os.fchmod(fd, directory ? 0770 | (p.st_mode & 02000) : 0660);
+                String attr = "security.selinux";
+                String pinned = "/proc/self/fd/" + file.getFd();
+                byte[] label = Os.getxattr(parent.path, attr);
+                if (!Arrays.equals(label, Os.getxattr(pinned, attr))) Os.setxattr(pinned, attr, label, 0);
+                if (stage != null) {
+                    byte[] hash = copy(stage, tmp);
+                    if (stat(stage).st_size != stat(tmp).st_size || !Arrays.equals(hash, copy(tmp, null)))
+                        throw new IOException("Save verification failed");
+                }
+                Os.fsync(fd);
+                game(spec.pkg());
+                locks = null;
+                if (path.title() != null) busy(path.title()).check(true);
+                if (stat(tmp).st_ino != Os.fstat(fd).st_ino) throw new IOException("Temporary file changed");
+                if (System.nanoTime() > deadline) throw new IllegalStateException("busy: the save write took too long");
+                Os.rename(tmp, dest);
+                moved = true;
+                if (staging != null) Os.fsync(staging.fd.getFileDescriptor());
+            } finally {
+                if (!moved) {
+                    try { removable(tmp); remove(tmp); } catch (Exception ignored) { /* The next write clears it. */ }
+                }
             }
-            StructStat p = Os.fstat(parent.fd.getFileDescriptor());
-            FileDescriptor fd = file.getFileDescriptor();
-            Os.fchown(fd, p.st_uid, p.st_gid);
-            Os.fchmod(fd, directory ? 0770 | (p.st_mode & 02000) : 0660);
-            String attr = "security.selinux";
-            String pinned = "/proc/self/fd/" + file.getFd();
-            byte[] label = Os.getxattr(parent.path, attr);
-            if (!Arrays.equals(label, Os.getxattr(pinned, attr))) Os.setxattr(pinned, attr, label, 0);
-            Os.fsync(fd);
-            game(SavePath.ROOTS.get(path.root()).pkg());
-            locks = null;
-            busy(path.title()).check(true);
-            if (stat(tmp).st_ino != Os.fstat(fd).st_ino) throw new IOException("Temporary file changed");
-            Os.rename(tmp, dest);
-            moved = true;
-        } finally {
-            if (!moved) {
-                Os.remove(tmp);
-            }
+        }
+    }
+
+    /** An earlier write cut short (power loss, a killed worker) can leave its temporary copy. */
+    private static void clearLeftovers(String folder) throws Exception {
+        String[] names = new File(folder).list();
+        if (names == null) throw new IOException("Cannot list save folder");
+        for (String name : names) {
+            if (!name.startsWith(SavePath.TEMP_PREFIX)) continue;
+            String leftover = folder + "/" + name;
+            removable(leftover);
+            remove(leftover);
         }
     }
 }

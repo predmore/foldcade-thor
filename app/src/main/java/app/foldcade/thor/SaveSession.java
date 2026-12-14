@@ -25,7 +25,8 @@ final class SaveSession {
             }
             if (op == Op.RENAME) SavePath.checkName(arg);
             if (op == Op.STATUS && !arg.isEmpty() && !SavePath.validTitle(arg)) throw new IllegalArgumentException("Invalid title");
-            if (op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS) path.requireWritable();
+            if (op == Op.MKDIR && path.creatableFolder()) { /* An empty storage, account or profile folder. */ }
+            else if (op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS) path.requireWritable();
         }
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(op.name()); out.writeUTF(path.id()); out.writeUTF(arg); out.flush();

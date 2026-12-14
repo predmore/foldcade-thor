@@ -8,7 +8,12 @@ import java.util.Map;
 
 record SavePath(String root, String path) {
     private static final String SAVES = "nand/user/save";
-    record Root(String pkg, List<String> files) {
+    /**
+     * [gameProcess] and [emulationActivity] say a game is running even when Hokkaido's
+     * last-exit record doesn't: Banana Native plays in its own process, and Hokkaido's own
+     * engine (yuzu) plays inside the main process while its emulation activity exists.
+     */
+    record Root(String pkg, List<String> files, String gameProcess, String emulationActivity) {
         String base() { return "/data/media/0/Android/data/" + pkg + "/files"; }
         boolean installed(Context context) {
             try { return context.getPackageManager().getApplicationInfo(pkg, 0).enabled; }
@@ -16,7 +21,8 @@ record SavePath(String root, String path) {
         }
     }
     static final Map<String, Root> ROOTS = Map.of("hokkaido", new Root("dev.lichii.android",
-        List.of("config/config.ini", "keys/prod.keys", "nand/system/save/8000000000000010/su/avators/profiles.dat")));
+        List.of("config/config.ini", "keys/prod.keys", "nand/system/save/8000000000000010/su/avators/profiles.dat"),
+        "dev.lichii.android:game", "dev.lichii.android/org.yuzu.yuzu_emu.activities.EmulationActivity"));
 
     static String[] available(Context context) {
         return ROOTS.keySet().stream().filter(id -> ROOTS.get(id).installed(context)).toArray(String[]::new);
@@ -70,4 +76,15 @@ record SavePath(String root, String path) {
     static boolean validTitle(String name) { return name.matches("[a-fA-F0-9]{16}"); }
     boolean writable() { return title() != null; }
     void requireWritable() { if (!writable()) throw new SecurityException("Read-only save path"); }
+    /** A storage, account or profile folder: a restore on a fresh install may create one, and nothing else here. */
+    boolean creatableFolder() {
+        return path.matches(SAVES + "/(?:[a-fA-F0-9]{16}|account)") || profile();
+    }
+    /** Where new folders may be created: the save root, a storage id or account folder, a profile, or within a title. */
+    boolean acceptsFolders() { return path.equals(SAVES) || creatableFolder() || writable(); }
+    /**
+     * The folder that holds a write's temporary copy: the profile above a title, so no title tree
+     * ever contains one, or the parent of a creatable folder. Same filesystem, so rename stays atomic.
+     */
+    SavePath staging() { return writable() ? title().parent() : parent(); }
 }

@@ -73,13 +73,18 @@ allow-list includes these paths and their ancestors for navigation.
   `header_key` from `prod.keys` to find the title ID of an untagged NSP or XCI.
   Other files in `keys/` stay hidden.
 - Read `nand/user/save/`. Write only a 16-hex title folder and its contents
-  beneath an existing legacy storage ID and profile or an account UUID.
+  beneath a legacy storage ID and profile or an account UUID. On a fresh
+  install those storage, account and profile folders can be created, empty.
   Lock, work, device and recovery siblings stay read-only.
 - Call `saves.status` on the saves authority with argument `hokkaido` and
   optional string extra `title`. Check `ok`, `root`, `installed`, `running`,
   `runningTitle` (if known), `titleBusy` (with title), and `journal`.
-  A live game PID in Hokkaido's last-exit record or a held title lock in
-  `/proc/locks` blocks writes. A journal blocks title reads and writes.
+  A game counts as running while Hokkaido's last-exit record names a live
+  PID, Banana Native's `dev.lichii.android:game` process is alive, or Hokkaido's
+  `EmulationActivity` has an activity record (its own engine writes no record).
+  A running game or a held title lock in `/proc/locks` blocks writes. A journal
+  blocks title reads and writes. A fresh install with no game run yet counts as
+  idle.
 
 The device executor owns a second persistent process started by Magisk
 `su -t 0 -c` with the installed APK as `CLASSPATH` and
@@ -87,10 +92,16 @@ The device executor owns a second persistent process started by Magisk
 mount namespace lets it see Hokkaido's game-state file. The helper checks UID 0,
 uses framed requests over private pipes and walks directories with pinned file
 descriptors and no symlink following. File bytes pass through private cache
-files. Close triggers a copy to a temporary sibling, size and SHA-256 checks,
-parent owner/group and SELinux label, file mode 0660 or directory mode 0770
-with inherited setgid, fsync and atomic rename. Listings hide the `.foldcade-`
-temporary names, so a leftover never joins a save. Android delivers close
+files. Close triggers a copy to a temporary file in the profile folder beside
+the title, never inside it, because Banana Native clones the whole title folder
+at each mount. The temporary file takes the destination's owner/group, SELinux
+label and file mode 0660 (or directory mode 0770 with inherited setgid) before
+any byte is written. Then come size and SHA-256 checks, fsync, a fresh busy
+check and an atomic rename. Each write first clears `.foldcade-` leftovers from
+an interrupted one, and listings hide them. The worker stops publishing 25 s
+into a request, before the session's 30 s timeout, so a write never lands after
+the caller was told it failed. A delete checks the whole tree before removing
+anything. Android delivers close
 asynchronously. Verify writes by reading back the document. The next read
 or containing directory query waits for the commit and reports a late error.
 The busy checks are snapshots and cannot exclude a game starting concurrently.

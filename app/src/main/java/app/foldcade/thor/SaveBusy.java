@@ -24,6 +24,19 @@ record SaveBusy(boolean running, String title, boolean locked, boolean journal) 
         return new SaveBusy(running, running && title != null && SavePath.validTitle(title) ? title : null, false, false);
     }
 
+    /** An activity record for [component] in `dumpsys activity activities`, as `pkg/class` ending the record's name. */
+    static boolean activityOpen(String dump, String component) {
+        for (String line : dump.split("\\n")) {
+            int at = line.indexOf("ActivityRecord{");
+            if (at < 0) continue;
+            int found = line.indexOf(" " + component, at);
+            if (found < 0) continue;
+            int after = found + 1 + component.length();
+            if (after == line.length() || line.charAt(after) == ' ' || line.charAt(after) == '}') return true;
+        }
+        return false;
+    }
+
     static boolean locked(String locks, long inode) {
         for (String line : locks.split("\\n")) {
             String[] fields = line.trim().split("\\s+");

@@ -92,7 +92,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
             SavePath path = e.path();
             int flags = path.writable() ? Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME
                 | (e.directory() ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE) : 0;
-            if (e.directory() && path.profile()) flags |= Document.FLAG_DIR_SUPPORTS_CREATE;
+            if (e.directory() && path.acceptsFolders()) flags |= Document.FLAG_DIR_SUPPORTS_CREATE;
             result.newRow().add(Document.COLUMN_DOCUMENT_ID, path.id()).add(Document.COLUMN_DISPLAY_NAME, path.name())
                 .add(Document.COLUMN_MIME_TYPE, e.directory() ? Document.MIME_TYPE_DIR : "application/octet-stream")
                 .add(Document.COLUMN_SIZE, e.size()).add(Document.COLUMN_LAST_MODIFIED, e.modified())

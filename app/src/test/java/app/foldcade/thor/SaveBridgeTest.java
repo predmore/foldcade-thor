@@ -42,6 +42,34 @@ public class SaveBridgeTest {
         for (String suffix : List.of(".lock", ".work", "_device", ".new", ".re", ".restore", ".pend1", ".pend2", ".restore-set", ".old"))
             assertFalse(profile.child(title.name() + suffix).child("data").writable());
     }
+    @Test public void freshInstallFoldersAreCreatableButHoldNoFiles() {
+        SavePath storage = SavePath.parse("hokkaido:nand/user/save/0000000000000000");
+        assertTrue(storage.creatableFolder());
+        assertTrue(profile.creatableFolder());
+        assertTrue(SavePath.parse("hokkaido:nand/user/save/account").creatableFolder());
+        assertTrue(SavePath.parse("hokkaido:nand/user/save").acceptsFolders());
+        assertFalse(SavePath.parse("hokkaido:nand/user/save").creatableFolder());
+        assertFalse(storage.writable());
+        assertFalse(profile.writable());
+        new Request(Op.MKDIR, profile, "");
+        assertThrows(SecurityException.class, () -> new Request(Op.CREATE, profile, ""));
+        assertThrows(SecurityException.class, () -> new Request(Op.DELETE, profile, ""));
+        assertThrows(SecurityException.class, () -> new Request(Op.MKDIR, SavePath.parse("hokkaido:nand/user/save"), ""));
+    }
+    @Test public void temporaryCopiesStayOutOfTitleFolders() {
+        assertEquals(profile, title.staging());
+        assertEquals(profile, title.child("000").child("Auto").staging());
+        assertEquals(SavePath.parse("hokkaido:nand/user/save/0000000000000000"), profile.staging());
+    }
+    @Test public void emulationActivityRecord() {
+        String component = "dev.lichii.android/org.yuzu.yuzu_emu.activities.EmulationActivity";
+        String open = "ACTIVITY MANAGER ACTIVITIES\n  * Hist  #0: ActivityRecord{6f1c2a u0 " + component + " t88}\n";
+        assertTrue(SaveBusy.activityOpen(open, component));
+        assertTrue(SaveBusy.activityOpen("ActivityRecord{6f1c2a u0 " + component + "}", component));
+        assertFalse(SaveBusy.activityOpen("ACTIVITY MANAGER ACTIVITIES\n  * Hist  #0: ActivityRecord{1 u0 dev.lichii.android/.MainActivity t3}\n", component));
+        assertFalse(SaveBusy.activityOpen("ActivityRecord{1 u0 " + component + "Settings t3}", component));
+        assertFalse(SaveBusy.activityOpen("mLastFocused " + component, component));
+    }
     @Test public void lastStateAndLivePid() {
         String log = "title=" + title.name() + "\npid=42\nstate=running\nlog=abc\n";
         SaveBusy live = SaveBusy.game(log, pid -> pid == 42);
