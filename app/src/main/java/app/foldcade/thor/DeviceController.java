@@ -25,6 +25,7 @@ final class DeviceController {
     private final Context context;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "thor-device"));
     final RootSession root = new RootSession();
+    final SaveSession saves = new SaveSession();
     private GameOverrides games;
     private boolean initialized;
     private boolean fanCap, lightsCap, brightnessCap, screensCap;
@@ -42,6 +43,7 @@ final class DeviceController {
     private Bundle emptyState() {
         Bundle b = new Bundle(); b.putBoolean("ok", true); b.putInt("protocol", 1);
         b.putString("device", "ayn-thor"); b.putString("root", root.state());
+        b.putStringArray("saveRoots", new String[0]);
         b.putStringArray("capabilities", new String[0]); return b;
     }
     private static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
@@ -139,6 +141,7 @@ final class DeviceController {
     }
     private Bundle state(boolean refresh) throws Failure {
         boolean probing = !initialized || refresh;
+        if (refresh) saves.close();
         if (probing) { root.probe(refresh); initialized = true; }
         Bundle b = emptyState();
         if (!"granted".equals(root.state())) { cached = new Bundle(b); return b; }
@@ -149,6 +152,9 @@ final class DeviceController {
             brightnessCap = bottomId >= 0 && root.run(BRIGHTNESS_MODULE).code() == 0;
         }
         List<String> caps = new ArrayList<>();
+        String[] roots = SavePath.available(context);
+        if (roots.length > 0) caps.add("saves");
+        b.putStringArray("saveRoots", roots);
         if (fanCap) {
             RootRunner.Result r = root.run(FAN_GET); Fan value = r.code() == 0 ? Parsers.fan(r.out()) : null;
             if (value != null) {
