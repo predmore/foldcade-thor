@@ -26,7 +26,8 @@ public final class SaveWorker {
             Reply result;
             try { result = new SaveWorker(System.nanoTime() + DEADLINE_NANOS).execute(request); }
             catch (Exception e) {
-                out.writeUTF(e instanceof IllegalStateException ? e.getMessage() : "Save operation failed: " + e);
+                out.writeUTF(missing(e) ? MISSING + request.path().id()
+                    : e instanceof IllegalStateException ? e.getMessage() : "Save operation failed: " + e);
                 out.flush();
                 continue;
             }
@@ -83,6 +84,7 @@ public final class SaveWorker {
      * outlive it. A write never lands after the caller was told it failed: publishing stops 20 s after
      * the request arrives, which leaves room for su and app_process to start a fresh worker.
      */
+    static final String MISSING = "not_found: ";
     private static final long DEADLINE_NANOS = 20_000_000_000L;
     private final long deadline;
     private SaveWorker(long deadline) { this.deadline = deadline; }
@@ -216,7 +218,7 @@ public final class SaveWorker {
             } else {
                 Entry e = entry(path, old);
                 switch (op) {
-                    case DELETE -> { removable(dest); remove(dest); }
+                    case DELETE -> discard(parent, dest, path);
                     case RENAME -> {
                         SavePath next = path.parent().child(arg);
                         next.requireWritable();
@@ -340,6 +342,24 @@ public final class SaveWorker {
                     try { removable(tmp); remove(tmp); } catch (Exception ignored) { /* The next write clears it. */ }
                 }
             }
+        }
+    }
+
+    /**
+     * Move the target beside its title in one rename, then remove it. Power loss or a killed
+     * worker leaves either the whole target or a hidden leftover the next write clears, never a
+     * half-deleted save that Banana Native would clone as committed.
+     */
+    private void discard(Dir parent, String dest, SavePath path) throws Exception {
+        removable(dest);
+        SavePath stagingPath = path.staging();
+        try (Dir staging = stagingPath.equals(path.parent()) ? null : Dir.walk(base + "/" + stagingPath.path())) {
+            String home = staging == null ? parent.path : staging.path;
+            String aside = home + "/" + SavePath.TEMP_PREFIX + UUID.randomUUID();
+            Os.rename(dest, aside);
+            Os.fsync(parent.fd.getFileDescriptor());
+            if (staging != null) Os.fsync(staging.fd.getFileDescriptor());
+            remove(aside);
         }
     }
 

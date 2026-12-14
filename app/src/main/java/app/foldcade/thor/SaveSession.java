@@ -58,6 +58,10 @@ final class SaveSession {
             return new Reply(entries, busy);
         }
     }
+    /** The path isn't on disk. Providers report it as FileNotFoundException, as callers expect. */
+    static final class Missing extends IllegalStateException {
+        Missing(String message) { super(message); }
+    }
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private Process child;
     private DataInputStream in;
@@ -82,6 +86,7 @@ final class SaveSession {
         try {
             request.send(out);
             String error = in.readUTF();
+            if (error.startsWith(SaveWorker.MISSING)) throw new Missing(error);
             if (!error.isEmpty()) throw new IllegalStateException(error);
             return Reply.receive(in);
         } catch (IOException e) {

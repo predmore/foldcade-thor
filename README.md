@@ -101,8 +101,10 @@ any byte is written. Then come size and SHA-256 checks, fsync, a fresh busy
 check and an atomic rename. Each write first clears `.foldcade-` leftovers from
 an interrupted one, and listings hide them. The worker stops publishing 20 s
 into a request, before the session's 30 s timeout, so a write never lands after
-the caller was told it failed. A delete checks the whole tree before removing
-anything. Android delivers close
+the caller was told it failed. A delete checks the whole tree, moves it beside
+the title in one rename, then removes it, so an interrupted delete never leaves a
+half-deleted save. A path that isn't on disk is reported as
+`FileNotFoundException`. Android delivers close
 asynchronously. Verify writes by reading back the document. The next read
 or containing directory query waits for the commit and reports a late error.
 The busy checks are snapshots and cannot exclude a game starting concurrently.

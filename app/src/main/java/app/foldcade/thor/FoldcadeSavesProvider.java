@@ -78,13 +78,19 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         SavePath path = SavePath.parse(child), ancestor = SavePath.parse(parent);
         return path.descendantOf(ancestor) || (parent.equals(ancestor.root()) && path.equals(ancestor));
     }
-    @Override public Cursor queryDocument(String id, String[] projection) {
+    @Override public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
         authenticate();
-        return cursor(projection, execute(Op.STAT, SavePath.parse(id), ""));
+        return cursor(projection, found(() -> execute(Op.STAT, SavePath.parse(id), "")));
     }
-    @Override public Cursor queryChildDocuments(String id, String[] projection, String sort) {
+    @Override public Cursor queryChildDocuments(String id, String[] projection, String sort) throws FileNotFoundException {
         authenticate();
-        return cursor(projection, execute(Op.LIST, SavePath.parse(id), ""));
+        return cursor(projection, found(() -> execute(Op.LIST, SavePath.parse(id), "")));
+    }
+    private interface Work<T> { T run(); }
+    /** A path that isn't on disk is FileNotFoundException, the type document clients catch. */
+    private static <T> T found(Work<T> work) throws FileNotFoundException {
+        try { return work.run(); }
+        catch (Missing missing) { throw new FileNotFoundException(missing.getMessage()); }
     }
     private Cursor cursor(String[] projection, Reply reply) {
         MatrixCursor result = new MatrixCursor(projection == null ? COLUMNS : projection);
@@ -100,23 +106,23 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         }
         return result;
     }
-    @Override public String createDocument(String parent, String mime, String name) {
+    @Override public String createDocument(String parent, String mime, String name) throws FileNotFoundException {
         authenticate();
         SavePath path = SavePath.parse(parent).child(name);
-        execute(Document.MIME_TYPE_DIR.equals(mime) ? Op.MKDIR : Op.CREATE, path, "");
+        found(() -> execute(Document.MIME_TYPE_DIR.equals(mime) ? Op.MKDIR : Op.CREATE, path, ""));
         return path.id();
     }
-    @Override public String renameDocument(String id, String name) {
+    @Override public String renameDocument(String id, String name) throws FileNotFoundException {
         authenticate();
         SavePath path = SavePath.parse(id);
         SavePath to = path.parent().child(name);
         to.requireWritable();
-        execute(Op.RENAME, path, name);
+        found(() -> execute(Op.RENAME, path, name));
         return to.id();
     }
-    @Override public void deleteDocument(String id) {
+    @Override public void deleteDocument(String id) throws FileNotFoundException {
         authenticate();
-        execute(Op.DELETE, SavePath.parse(id), "");
+        found(() -> execute(Op.DELETE, SavePath.parse(id), ""));
     }
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
             throws FileNotFoundException {
@@ -128,13 +134,13 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         boolean write = !mode.equals("r");
         if (write && !mode.equals("w") && !mode.equals("wt") && !mode.equals("rw") && !mode.equals("rwt"))
             throw new FileNotFoundException("Unsupported mode");
-        if (write) execute(Op.CHECK, path, "");
+        if (write) found(() -> execute(Op.CHECK, path, ""));
         try {
             File stage = File.createTempFile("save-", ".tmp", getContext().getCacheDir());
             boolean handedOff = false;
             CompletableFuture<Void> commit = new CompletableFuture<>();
             try {
-                if (!write || mode.equals("rw")) execute(Op.READ, path, stage.getName());
+                if (!write || mode.equals("rw")) found(() -> execute(Op.READ, path, stage.getName()));
                 if (!write) return ParcelFileDescriptor.open(stage, ParcelFileDescriptor.MODE_READ_ONLY);
                 if (pending.putIfAbsent(path, commit) != null) throw new IllegalStateException("busy: concurrent save write");
                 ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(stage, ParcelFileDescriptor.parseMode(mode),
