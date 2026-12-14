@@ -80,9 +80,10 @@ public final class SaveWorker {
     }
     /**
      * The session gives up on a request after 30 s and kills the su client, but this process can
-     * outlive it. A write never lands after the caller was told it failed: publishing stops at 25 s.
+     * outlive it. A write never lands after the caller was told it failed: publishing stops 20 s after
+     * the request arrives, which leaves room for su and app_process to start a fresh worker.
      */
-    private static final long DEADLINE_NANOS = 25_000_000_000L;
+    private static final long DEADLINE_NANOS = 20_000_000_000L;
     private final long deadline;
     private SaveWorker(long deadline) { this.deadline = deadline; }
     private String base;
