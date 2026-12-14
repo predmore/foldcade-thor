@@ -27,7 +27,7 @@ final class DeviceController {
     final RootSession root = new RootSession();
     final SaveSession saves = new SaveSession();
     private GameOverrides games;
-    private boolean initialized;
+    private boolean initialized, rootProbed;
     private boolean fanCap, lightsCap, brightnessCap, screensCap;
     private int bottomId = -1;
     private Bundle cached;
@@ -58,11 +58,20 @@ final class DeviceController {
         return clamp((Float) v);
     }
     Bundle handle(String method, String arg, Bundle extras) {
+        return handle(method, arg, extras, null);
+    }
+    Bundle handle(String method, String arg, Bundle extras, String caller) {
         try {
             if (method == null) throw new Failure("bad_request", "Missing method");
             // Parse every argument before any probe or root command.
             Fan fan = null; Lights lights = null; Panel panel = null; Screens screens = null; float brightness = 0;
             switch (method) {
+                case "app.grant", "app.status", "app.stop" -> {
+                    AppAccess app = AppAccess.validate(context, method, arg, extras, caller);
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return app.run(root);
+                }
                 case "state" -> { return state(bool(extras, "refresh", false)); }
                 case "fan.set" -> { fan = Fan.request(arg); if (fan == null) throw new Failure("bad_request", "Unknown fan tier"); }
                 case "lights.set" -> { lights = Lights.parse(arg); if (lights == null) throw new Failure("bad_request", "Unknown lights mode"); }
@@ -85,7 +94,7 @@ final class DeviceController {
             // A host can retain discovery across provider process death. Rebuild state lazily
             // for a valid authenticated action too, so an abandoned override can still heal.
             if (!initialized) state(false);
-            if (!"granted".equals(root.state())) throw new Failure("no_root", "Open Foldcade Thor or refresh its state after granting root");
+            requireRoot();
             switch (method) {
                 case "fan.set" -> { require(fanCap); games().setFan(fan); }
                 case "lights.set" -> {
@@ -116,6 +125,13 @@ final class DeviceController {
         } catch (Failure e) { return error(e.code, e.getMessage()); }
         catch (RuntimeException e) { Log.e("FoldcadeThor", "Device operation failed", e); return error("internal", "Device operation failed"); }
     }
+    private void probeRoot(boolean refresh) {
+        root.probe(refresh);
+        rootProbed = true;
+    }
+    private void requireRoot() throws Failure {
+        if (!"granted".equals(root.state())) throw new Failure("no_root", "Open Foldcade Thor or refresh its state after granting root");
+    }
     private static void require(boolean available) throws Failure {
         if (!available) throw new Failure("unsupported", "The required thor-features module is unavailable");
     }
@@ -142,7 +158,8 @@ final class DeviceController {
     private Bundle state(boolean refresh) throws Failure {
         boolean probing = !initialized || refresh;
         if (refresh) saves.close();
-        if (probing) { root.probe(refresh); initialized = true; }
+        if (!rootProbed || refresh) probeRoot(refresh);
+        initialized = true;
         Bundle b = emptyState();
         if (!"granted".equals(root.state())) { cached = new Bundle(b); return b; }
         games();
@@ -152,6 +169,7 @@ final class DeviceController {
             brightnessCap = bottomId >= 0 && root.run(BRIGHTNESS_MODULE).code() == 0;
         }
         List<String> caps = new ArrayList<>();
+        caps.add("apps");
         String[] roots = SavePath.available(context);
         if (roots.length > 0) caps.add("saves");
         b.putStringArray("saveRoots", roots);
@@ -228,6 +246,27 @@ final class DeviceController {
         }
         String report = String.join("\n", result); Log.i("FoldcadeThorQA", report); return report;
     }
+    String smokeApps() {
+        if (!BuildConfig.DEBUG) return "Unavailable";
+        String caller = "app.foldcade.debug", target = "com.thorfeatures.stickcal";
+        if (!CallerAuth.allowed(context, caller, null)) return "Install signed debug Foldcade first";
+        String report;
+        try {
+            Bundle before = check(handle("app.status", target, null, caller));
+            if (!before.getBoolean("running")) throw new IllegalStateException("Open StickCal first");
+            Bundle after = check(handle("app.stop", target, null, caller));
+            Bundle extras = new Bundle();
+            extras.putString("package", caller);
+            for (int i = 0; i < 2; i++) {
+                Bundle files = check(handle("app.grant", "files", extras, caller));
+                if (!files.getBoolean("granted")) throw new IllegalStateException("Files grant failed");
+            }
+            report = "StickCal running: true → " + after.getBoolean("running") + "\nDebug Foldcade files: granted twice";
+        } catch (Exception e) { report = "FAILED: " + e.getMessage(); }
+        Log.i("FoldcadeThorQA", report);
+        return report;
+    }
+
     private static Bundle check(Bundle result) {
         if (!result.getBoolean("ok")) throw new IllegalStateException(result.getString("error") + ": " + result.getString("message"));
         return result;

@@ -22,8 +22,9 @@ public final class FoldcadeDeviceProvider extends ContentProvider {
             return DeviceController.error("not_allowed", "Caller is not an authenticated Foldcade build");
         }
         // The caller decision above is complete before even constructing the root owner.
+        String caller = getCallingPackage(); // Binder identity is only available on this thread.
         DeviceController controller = DeviceController.get(getContext());
-        try { return controller.submit(() -> controller.handle(method, arg, extras)).get(); }
+        try { return controller.submit(() -> controller.handle(method, arg, extras, caller)).get(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return DeviceController.error("internal", "Call interrupted"); }
         catch (Exception e) { Log.e("FoldcadeThor", "Provider call failed", e); return DeviceController.error("internal", "Device call failed"); }
     }

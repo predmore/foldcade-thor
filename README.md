@@ -2,8 +2,8 @@
 
 A root device-controls plugin for [Foldcade](https://github.com/predmore/foldcade)
 on the AYN Thor. It exposes fan, stick lights, per-screen brightness, panel power
-and per-game fan settings through Foldcade device protocol 1. Version 0.2.0
-also links Hokkaido saves for Foldcade sync. Foldcade does not
+and per-game fan settings through Foldcade device protocol 1. It also links Hokkaido saves
+for sync and lets Foldcade manage app access and restart emulators. Foldcade does not
 need root. This app bundles no modules or native binaries.
 
 ## Requirements and setup
@@ -46,11 +46,35 @@ current SHA-256 signer set must all match. All rejected calls return
 The authority is `app.foldcade.thor.device` (`app.foldcade.thor.debug.device` in
 debug builds). A fork must deliberately change the pins for its own launcher.
 Root is first probed on an allowed `state` call or when this status page opens,
-then on refresh. A valid authenticated action also rebuilds state if Android
-restarted the provider; an empty game.end never probes. One executor owns
+then on refresh. After a provider restart, a valid authenticated action also probes root.
+App actions skip the full device state scan. One executor owns
 all root work; one persistent `su` shell proves UID 0, frames replies with a
 random sentinel and times out each command after ten seconds. A failed session
 is retired until refresh, with UID-checked one-shot `su -c` fallback.
+
+## App access and process checks
+
+Version 0.3.0 adds the `apps` capability whenever root is granted. These calls
+return `ok` and one boolean on success. No thor-features module is required.
+
+- `app.grant` takes a string extra `package` and returns `granted` after checking
+  Android's app-op. An existing grant skips the write. Arguments `usage` and
+  `settings` grant usage access and permission to change system settings to the
+  authenticated caller only. Argument `files` grants all-files access to an
+  enabled third-party app that declares `MANAGE_EXTERNAL_STORAGE`, including
+  Foldcade itself. Android applies this grant to the app's UID.
+- `app.status` takes a package name as its argument. It returns `running` if
+  any process has that exact name or starts with the name followed by `:`.
+- `app.stop` takes the same argument, force-stops the app and returns
+  `running=false`. If a matching process remains, the call returns `failed`.
+  The current Home app and `com.topjohnwu.magisk` are protected from stop.
+
+The plugin checks each name against PackageManager for its Android user.
+It requests package visibility so it can validate apps without launcher icons.
+Third-party targets exclude system apps, updated system apps and this plugin.
+Status and stop also exclude the authenticated caller. Invalid targets return
+`bad_request`. The debug app check stops StickCal and grants file access to
+signed debug Foldcade. Open StickCal first.
 
 ## Hokkaido saves
 
@@ -116,6 +140,11 @@ Device controls use these installed CLI commands. `fanctl`, `stickfx`, `screenbl
 
 ```text
 id -u
+appops get --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS|MANAGE_EXTERNAL_STORAGE
+appops set --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS allow
+appops set --user <id> --uid <package> MANAGE_EXTERNAL_STORAGE allow
+ps -A -o NAME
+am force-stop --user <id> <package>
 fanctl get
 fanctl quiet|balanced|performance
 fanctl default                         # restore a recorded stock baseline only
@@ -140,8 +169,8 @@ test -d /data/adb/modules/thor-screenbright && test ! -e /data/adb/modules/thor-
 
 Bottom display IDs come from `screenmove status`, accepting its normal idle exit
 code 1, with Android's non-default display as fallback. Brightness uses a finite,
-clamped float formatted with the root locale. Only enum values and validated
-numeric display IDs reach command builders. Fan and panel changes are verified
+clamped float formatted with the root locale. App commands accept only validated
+package names (up to 255 characters), numeric user IDs and fixed operations. Fan and panel changes are verified
 by read-back. Panel plans always light the wanted panel before darkening the
 other. A dozing status with both panels off is reported as `dual`: those sleep
 readings do not describe an awake panel layout and both relight on wake.
@@ -176,7 +205,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.2.0 in `app/build.gradle.kts`.
+`versionName` is 0.3.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

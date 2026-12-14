@@ -47,16 +47,30 @@ public final class MainActivity extends Activity {
         if (BuildConfig.DEBUG) {
             Button smoke = new Button(this); smoke.setText("Run device checks (debug)"); smoke.setAllCaps(false);
             content.addView(smoke);
-            smoke.setOnClickListener(v -> {
-                smoke.setEnabled(false); refresh.setEnabled(false); status.setText("Running device checks…");
-                controller.submit(() -> {
-                    String report = controller.smoke();
-                    runOnUiThread(() -> { status.setText(report); smoke.setEnabled(true); refresh.setEnabled(true); });
-                    return null;
-                });
-            });
+            Button apps = new Button(this);
+            apps.setText("Stop StickCal and grant debug Foldcade file access");
+            apps.setAllCaps(false);
+            content.addView(apps);
+            apps.setOnClickListener(v -> runChecks(apps, smoke, true));
+            smoke.setOnClickListener(v -> runChecks(apps, smoke, false));
         }
         refresh(false);
+    }
+    private void runChecks(Button apps, Button smoke, boolean checkApps) {
+        apps.setEnabled(false);
+        smoke.setEnabled(false);
+        refresh.setEnabled(false);
+        status.setText("Running device checks…");
+        controller.submit(() -> {
+            String report = checkApps ? controller.smokeApps() : controller.smoke();
+            runOnUiThread(() -> {
+                status.setText(report);
+                apps.setEnabled(true);
+                smoke.setEnabled(true);
+                refresh.setEnabled(true);
+            });
+            return null;
+        });
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private TextView text(String value, int size, String color, int top) {

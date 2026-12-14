@@ -107,7 +107,7 @@ final class RootSession implements RootRunner, AutoCloseable {
         return trace(command, oneShot(command));
     }
     private Result trace(Commands.Command command, Result result) {
-        if (BuildConfig.DEBUG) Log.d("FoldcadeThorQA", command + " => " + result.code() + ": " + result.out().trim());
+        if (BuildConfig.DEBUG) Log.d("FoldcadeThorQA", command + " => " + result.code() + ": " + (command == Commands.PROCESSES ? "[process list]" : result.out().trim()));
         return result;
     }
     private Result oneShot(Commands.Command command) {
