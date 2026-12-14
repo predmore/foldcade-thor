@@ -68,9 +68,10 @@ and presents no roots to the system picker.
 The root maps to `/data/media/0/Android/data/dev.lichii.android/files`. The
 allow-list includes these paths and their ancestors for navigation.
 
-- Read `config/config.ini` and `nand/system/save/8000000000000010/su/avators/profiles.dat`.
-  Private keys are excluded. Games that require a key for title detection need
-  another identifier such as a filename tag.
+- Read `config/config.ini`, `keys/prod.keys` and
+  `nand/system/save/8000000000000010/su/avators/profiles.dat`. Foldcade reads
+  `header_key` from `prod.keys` to find the title ID of an untagged NSP or XCI.
+  Other files in `keys/` stay hidden.
 - Read `nand/user/save/`. Write only a 16-hex title folder and its contents
   beneath an existing legacy storage ID and profile or an account UUID.
   Lock, work, device and recovery siblings stay read-only.
@@ -88,7 +89,8 @@ uses framed requests over private pipes and walks directories with pinned file
 descriptors and no symlink following. File bytes pass through private cache
 files. Close triggers a copy to a temporary sibling, size and SHA-256 checks,
 parent owner/group and SELinux label, file mode 0660 or directory mode 0770
-with inherited setgid, fsync and atomic rename. Android delivers close
+with inherited setgid, fsync and atomic rename. Listings hide the `.foldcade-`
+temporary names, so a leftover never joins a save. Android delivers close
 asynchronously. Verify writes by reading back the document. The next read
 or containing directory query waits for the commit and reports a late error.
 The busy checks are snapshots and cannot exclude a game starting concurrently.

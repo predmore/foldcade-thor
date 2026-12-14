@@ -131,6 +131,7 @@ public final class SaveWorker {
             String[] names = new File(parent.path).list();
             if (names == null) throw new IOException("Cannot list saves");
             for (String name : names) {
+                if (name.startsWith(SavePath.TEMP_PREFIX)) continue;
                 try {
                     SavePath child = dir.child(name);
                     StructStat s = stat(parent.path + "/" + name);
@@ -231,7 +232,7 @@ public final class SaveWorker {
         return hash.digest();
     }
     private void publish(Dir parent, String dest, boolean directory, String stage, SavePath path) throws Exception {
-        String tmp = parent.path + "/.foldcade-" + UUID.randomUUID();
+        String tmp = parent.path + "/" + SavePath.TEMP_PREFIX + UUID.randomUUID();
         if (directory) Os.mkdir(tmp, 0700);
         ParcelFileDescriptor created = directory ? new Dir(tmp).fd : open(tmp, O_CREAT | O_EXCL | O_WRONLY);
         boolean moved = false;

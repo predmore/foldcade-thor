@@ -20,7 +20,10 @@ public class SaveBridgeTest {
         assertFalse(root.child("config").readable());
         assertTrue(root.child("config").child("config.ini").readable());
         assertTrue(SavePath.parse("hokkaido:nand/system/save/8000000000000010/su/avators/profiles.dat").readable());
-        for (String path : List.of("config/private", "keys", "nand/user/saves", "nand/system/save/unlisted"))
+        // Foldcade reads header_key to find a title id in an untagged NSP or XCI.
+        assertTrue(root.child("keys").child("prod.keys").readable());
+        assertFalse(root.child("keys").readable());
+        for (String path : List.of("config/private", "keys/title.keys", "keys/console.keys", "nand/user/saves", "nand/system/save/unlisted"))
             assertThrows(SecurityException.class, () -> SavePath.parse("hokkaido:" + path));
         assertThrows(SecurityException.class, () -> SavePath.parse("unknown:"));
     }

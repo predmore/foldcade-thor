@@ -16,7 +16,7 @@ record SavePath(String root, String path) {
         }
     }
     static final Map<String, Root> ROOTS = Map.of("hokkaido", new Root("dev.lichii.android",
-        List.of("config/config.ini", "nand/system/save/8000000000000010/su/avators/profiles.dat")));
+        List.of("config/config.ini", "keys/prod.keys", "nand/system/save/8000000000000010/su/avators/profiles.dat")));
 
     static String[] available(Context context) {
         return ROOTS.keySet().stream().filter(id -> ROOTS.get(id).installed(context)).toArray(String[]::new);
@@ -35,6 +35,9 @@ record SavePath(String root, String path) {
                 throw new SecurityException("Outside save tree");
         }
     }
+    /** The worker's own temporary names, hidden so a leftover never joins a save. */
+    static final String TEMP_PREFIX = ".foldcade-";
+
     static void checkName(String name) {
         if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")
                 || name.contains("\\") || name.codePoints().anyMatch(Character::isISOControl)
