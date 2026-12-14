@@ -2,7 +2,8 @@
 
 A root device-controls plugin for [Foldcade](https://github.com/predmore/foldcade)
 on the AYN Thor. It exposes fan, stick lights, per-screen brightness, panel power
-and per-game fan settings through Foldcade device protocol 1. Foldcade does not
+and per-game fan settings through Foldcade device protocol 1. Version 0.2.0
+also links Hokkaido saves for Foldcade sync. Foldcade does not
 need root. This app bundles no modules or native binaries.
 
 ## Requirements and setup
@@ -32,7 +33,7 @@ changes controls and restores them; it has no intent or provider test endpoint.
 
 ## Authentication
 
-The exported provider accepts only `call()`, from `app.foldcade` or
+The device provider accepts only `call()`, from `app.foldcade` or
 `app.foldcade.debug`. Android's calling package, binder UID, package UID and exact
 current SHA-256 signer set must all match. All rejected calls return
 `not_allowed`, log the package and UID, and do no root work.
@@ -51,9 +52,50 @@ all root work; one persistent `su` shell proves UID 0, frames replies with a
 random sentinel and times out each command after ten seconds. A failed session
 is retired until refresh, with UID-checked one-shot `su -c` fallback.
 
+## Hokkaido saves
+
+With root granted and Hokkaido installed, device protocol 1 adds the `saves`
+capability and lists `hokkaido` in `saveRoots`. The launcher starts
+`app.foldcade.thor.LinkSavesActivity` for result with `root=hokkaido`. Android
+identifies the result recipient and the plugin verifies its package and signing
+certificates. On success, persist the returned read/write prefix grant for
+`content://app.foldcade.thor.saves/tree/hokkaido` (debug authority
+`app.foldcade.thor.debug.saves`). Documents use IDs like
+`hokkaido:config/config.ini`. The permission alone is insufficient. The
+documents provider checks the same caller identity as the device provider
+and presents no roots to the system picker.
+
+The root maps to `/data/media/0/Android/data/dev.lichii.android/files`. The
+allow-list includes these paths and their ancestors for navigation.
+
+- Read `config/config.ini` and `nand/system/save/8000000000000010/su/avators/profiles.dat`.
+  Private keys are excluded. Games that require a key for title detection need
+  another identifier such as a filename tag.
+- Read `nand/user/save/`. Write only a 16-hex title folder and its contents
+  beneath an existing legacy storage ID and profile or an account UUID.
+  Lock, work, device and recovery siblings stay read-only.
+- Call `saves.status` on the saves authority with argument `hokkaido` and
+  optional string extra `title`. Check `ok`, `root`, `installed`, `running`,
+  `runningTitle` (if known), `titleBusy` (with title), and `journal`.
+  A live game PID in Hokkaido's last-exit record or a held title lock in
+  `/proc/locks` blocks writes. A journal blocks title reads and writes.
+
+The device executor owns a second persistent process started by Magisk
+`su -t 0 -c` with the installed APK as `CLASSPATH` and
+`/system/bin/app_process /system/bin app.foldcade.thor.SaveWorker`. The global
+mount namespace lets it see Hokkaido's game-state file. The helper checks UID 0,
+uses framed requests over private pipes and walks directories with pinned file
+descriptors and no symlink following. File bytes pass through private cache
+files. Close triggers a copy to a temporary sibling, size and SHA-256 checks,
+parent owner/group and SELinux label, file mode 0660 or directory mode 0770
+with inherited setgid, fsync and atomic rename. Android delivers close
+asynchronously. Verify writes by reading back the document. The next read
+or containing directory query waits for the commit and reports a late error.
+The busy checks are snapshots and cannot exclude a game starting concurrently.
+
 ## Version compatibility
 
-Only these installed CLI commands are called. `fanctl`, `stickfx`, `screenblank`,
+Device controls use these installed CLI commands. `fanctl`, `stickfx`, `screenblank`,
 `screenmove` and `appwatch` are resolved at `/system/bin/`:
 
 ```text
@@ -118,7 +160,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` starts at 0.1.0 in `app/build.gradle.kts`.
+`versionName` is 0.2.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
+        <package android:name="dev.lichii.android" />
         <package android:name="app.foldcade" />
         <package android:name="app.foldcade.debug" />
     </queries>
@@ -11,6 +12,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".LinkSavesActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <provider android:name=".FoldcadeSavesProvider" android:authorities="${applicationId}.saves"
+            android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
         <provider android:name=".FoldcadeDeviceProvider" android:authorities="${applicationId}.device" android:exported="true">
             <intent-filter><action android:name="app.foldcade.plugin.action.DEVICE" /></intent-filter>
             <meta-data android:name="app.foldcade.plugin.PROTOCOL" android:value="1" />
