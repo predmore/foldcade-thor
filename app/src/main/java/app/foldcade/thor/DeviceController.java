@@ -26,6 +26,7 @@ final class DeviceController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "thor-device"));
     final RootSession root = new RootSession();
     final SaveSession saves = new SaveSession();
+    private final GameNativeLibrary library = new GameNativeLibrary();
     private GameOverrides games;
     private boolean initialized, rootProbed;
     private boolean fanCap, lightsCap, brightnessCap, screensCap;
@@ -104,7 +105,7 @@ final class DeviceController {
                     if (uid < 0) throw new Failure("unsupported", "GameNative unavailable");
                     if (!rootProbed) probeRoot(false);
                     requireRoot();
-                    return GameNativeLibrary.read(context, root, uid);
+                    return library.read(context.getCacheDir(), root, uid);
                 }
                 case "settings.status", "settings.apply", "settings.restore" -> {
                     EmulatorSettings settings = EmulatorSettings.validate(context, method, arg, extras, caller);

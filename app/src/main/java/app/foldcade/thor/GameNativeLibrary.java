@@ -29,8 +29,32 @@ final class GameNativeLibrary {
         } catch (PackageManager.NameNotFoundException e) { return -1; }
     }
 
-    static Bundle read(Context context, RootRunner root, int uid) throws Failure {
-        File dir = new File(context.getCacheDir(), "gamenative");
+    private String lastStamp;
+    private Bundle lastReply;
+
+    Bundle read(File cache, RootRunner root, int uid) throws Failure {
+        RootRunner.Result stat = root.run(Commands.gameNativeStat(uid));
+        if (stat.code() != 0 || stat.out().isBlank()) throw new Failure("unknown", "GameNative stat unavailable");
+        String stamp = uid + ":" + stat.out();
+        if (stamp.equals(lastStamp)) return lastReply;
+
+        File dir = new File(cache, "gamenative");
+        try {
+            try {
+                lastReply = snapshot(dir, root, uid);
+            } catch (Failure malformed) {
+                // A checkpoint between streams can leave the copy unreadable. Start over once.
+                lastReply = snapshot(dir, root, uid);
+            }
+            lastStamp = stamp;
+            return lastReply;
+        } catch (IOException e) {
+            // A root timeout or filesystem failure is not a malformed database.
+            throw new Failure("unknown", "GameNative snapshot unavailable");
+        }
+    }
+
+    private static Bundle snapshot(File dir, RootRunner root, int uid) throws Failure, IOException {
         File copy = new File(dir, "pluvia.db");
         try {
             if (!dir.isDirectory() && !dir.mkdir()) throw new IOException();
@@ -45,8 +69,6 @@ final class GameNativeLibrary {
                 if (sidecar.length() == 0 && !sidecar.delete()) throw new IOException();
             }
             return query(copy);
-        } catch (IOException e) {
-            throw new Failure("unknown", "GameNative snapshot unavailable");
         } finally {
             SQLiteDatabase.deleteDatabase(copy);
         }
@@ -92,8 +114,8 @@ final class GameNativeLibrary {
     private record Store(String source, String sql) {}
     private static final List<Store> STORES = List.of(
         new Store("STEAM", "SELECT steam_app.id, substr(steam_app.name,1,160) FROM steam_app "
-            + "INNER JOIN app_info ON steam_app.id = app_info.id WHERE app_info.is_downloaded = 1"),
-        new Store("GOG", "SELECT id, substr(title,1,160) FROM gog_games WHERE is_installed = 1 AND exclude = 0"),
+            + "INNER JOIN app_info ON steam_app.id = app_info.id WHERE app_info.is_downloaded = 1 ORDER BY steam_app.name ASC"),
+        new Store("GOG", "SELECT id, substr(title,1,160) FROM gog_games WHERE is_installed = 1 AND exclude = 0 ORDER BY title ASC"),
         new Store("EPIC", "SELECT id, substr(title,1,160) FROM epic_games WHERE is_installed = 1 AND is_dlc = 0 "
             + "AND namespace != 'ue' AND namespace != '89efe5924d3d467c839449ab6ab52e7f' ORDER BY title ASC")
     );

@@ -68,7 +68,41 @@ public class GameNativeLibraryTest {
                 java.nio.file.Files.copy(new File(original + suffix).toPath(), new File(copy + suffix).toPath());
             }
         }
-        assertArrayEquals(new int[]{1, 2, 1, 8, 7}, GameNativeLibrary.query(copy).getIntArray("ids"));
+        assertArrayEquals(new int[]{2, 1, 1, 8, 7}, GameNativeLibrary.query(copy).getIntArray("ids"));
+    }
+
+    @Test public void unchangedStampSkipsCopyAndMalformedSnapshotsRetryOnlyOnce() throws Exception {
+        File good = fixture(30, "INSERT INTO gog_games VALUES ('6','Alpha',1,0)");
+        File bad = fixture(30, "DROP TABLE app_info");
+        class FakeRoot implements RootRunner {
+            String stamp = "4096:now";
+            int copies;
+            int broken = 1;
+            public Result run(Commands.Command command) {
+                if (command.equals(Commands.gameNativeStat(10132))) return new Result(0, stamp);
+                assertEquals(Commands.gameNativeCopy(10132), command);
+                copies++;
+                try {
+                    java.nio.file.Files.copy((copies <= broken ? bad : good).toPath(),
+                        new File(folder.getRoot(), "gamenative/pluvia.db").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.io.IOException e) { throw new AssertionError(e); }
+                return new Result(0, "");
+            }
+        }
+        FakeRoot root = new FakeRoot();
+        GameNativeLibrary library = new GameNativeLibrary();
+        for (int i = 0; i < 2; i++) {
+            assertArrayEquals(new int[]{1, 6, 1, 8, 7},
+                library.read(folder.getRoot(), root, 10132).getIntArray("ids"));
+            assertEquals(2, root.copies);
+        }
+        root.stamp += "\n8192:later";
+        root.broken = 4;
+        assertThrows(Failure.class, () -> library.read(folder.getRoot(), root, 10132));
+        assertEquals(4, root.copies);
+        library.read(folder.getRoot(), root, 10132);
+        assertEquals(5, root.copies);
     }
 
     @Test public void boundsTheWholeReply() throws Exception {

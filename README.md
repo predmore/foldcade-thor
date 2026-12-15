@@ -145,8 +145,9 @@ Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
 
 With root and `app.gamenative` enabled for Android user 0, the device provider
 advertises `library.gamenative` (0.14.0). The authenticated call takes no arguments.
-It copies `pluvia.db` and any WAL and SHM sidecars to private cache, opens only
-the copy read-only and deletes the snapshot after the call. Room versions 30
+The device executor reuses its last successful reply while the app UID, database
+and WAL sizes and modification times match. On a cache miss it copies `pluvia.db` and any WAL and SHM sidecars to private cache, opens only
+the copy read-only and deletes the snapshot after the call. An unreadable query gets one fresh copy in case a checkpoint intervened. Room versions 30
 and 31 are supported. Missing columns, missing tables, unsupported versions
 and unreadable snapshots return `ok=false` with `error=unknown`.
 
