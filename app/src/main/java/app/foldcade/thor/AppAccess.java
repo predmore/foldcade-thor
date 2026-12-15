@@ -16,7 +16,8 @@ import java.util.Arrays;
 import java.util.regex.Pattern;
 
 /** A single validated request, executed on the device executor. */
-record AppAccess(int user, String pkg, Grant grant, boolean stop) {
+/** [uid] is the package's uid in the plugin's own user; process checks count only that user's copy. */
+record AppAccess(int user, String pkg, int uid, Grant grant, boolean stop) {
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+");
     static boolean validName(String pkg) {
         return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches();
@@ -50,7 +51,7 @@ record AppAccess(int user, String pkg, Grant grant, boolean stop) {
             throw new Failure("bad_request", "Package is not eligible for this action");
         }
         // Android allocates 100,000 UIDs per user. UserHandle.getIdentifier() is hidden.
-        return new AppAccess(Process.myUid() / 100_000, pkg, grant, stop);
+        return new AppAccess(Process.myUid() / 100_000, pkg, app.uid, grant, stop);
     }
 
     static boolean allowed(String pkg, String caller, String plugin, Grant grant, boolean stop,
@@ -78,7 +79,7 @@ record AppAccess(int user, String pkg, Grant grant, boolean stop) {
             return allowedMode(execute(root, get), grant);
         }
         if (stop) execute(root, forceStop(user, pkg));
-        boolean running = running(execute(root, PROCESSES), pkg);
+        boolean running = running(execute(root, PROCESSES), pkg, uid);
         if (stop && running) throw new Failure("failed", "App is still running");
         return running;
     }
@@ -89,11 +90,14 @@ record AppAccess(int user, String pkg, Grant grant, boolean stop) {
         return result.out();
     }
 
-    static boolean running(String output, String pkg) throws Failure {
+    /** `ps -A -o UID,NAME`: another user's or profile's copy of the package never counts. */
+    static boolean running(String output, String pkg, int uid) throws Failure {
         String[] lines = output.trim().split("\\n");
-        if (lines.length < 2 || !"NAME".equals(lines[0].trim())) throw new Failure("failed", "Invalid process list");
-        for (String line : lines) {
-            String name = line.trim();
+        if (lines.length < 2 || !lines[0].trim().matches("UID\\s+NAME")) throw new Failure("failed", "Invalid process list");
+        for (int i = 1; i < lines.length; i++) {
+            String[] fields = lines[i].trim().split("\\s+", 2);
+            if (fields.length < 2 || !fields[0].equals(Integer.toString(uid))) continue;
+            String name = fields[1].trim();
             if (name.equals(pkg) || name.startsWith(pkg + ":")) return true;
         }
         return false;

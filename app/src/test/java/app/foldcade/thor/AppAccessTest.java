@@ -60,13 +60,19 @@ public class AppAccessTest {
     }
 
     @Test public void processMatchesOnlyPackageOrPrivateProcesses() throws Failure {
-        String ps = "NAME      \ninit\nother." + APP + "\n" + APP + ".other\n" + APP + "2:game\n";
-        assertFalse(running(ps, APP));
-        assertTrue(running(ps + "  " + APP + " \n", APP));
-        assertTrue(running(ps + APP + ":game\n", APP));
-        for (String invalid : new String[]{"", "NAME\n", "ps: error\ninit"}) {
-            assertThrows(Failure.class, () -> running(invalid, APP));
+        String ps = "  UID NAME      \n0 init\n10150 other." + APP + "\n10150 " + APP + ".other\n10150 " + APP + "2:game\n";
+        assertFalse(running(ps, APP, 10150));
+        assertTrue(running(ps + "10150 " + APP + " \n", APP, 10150));
+        assertTrue(running(ps + "10150 " + APP + ":game\n", APP, 10150));
+        for (String invalid : new String[]{"", "UID NAME\n", "NAME\n" + APP, "ps: error\ninit"}) {
+            assertThrows(Failure.class, () -> running(invalid, APP, 10150));
         }
+    }
+
+    @Test public void anotherUsersCopyIsNotRunning() throws Failure {
+        String ps = "UID NAME\n1010150 " + APP + "\n1010150 " + APP + ":game\n";
+        assertFalse(running(ps, APP, 10150));
+        assertTrue(running(ps + "10150 " + APP + "\n", APP, 10150));
     }
 
     @Test public void uidModeTakesPrecedenceOverPackageHistory() throws Failure {
@@ -80,7 +86,7 @@ public class AppAccessTest {
 
     @Test public void grantVerifiesWriteAndSkipsExistingGrant() throws Failure {
         for (Grant grant : Grant.values()) {
-            AppAccess request = new AppAccess(10, CALLER, grant, false);
+            AppAccess request = new AppAccess(10, CALLER, 1010150, grant, false);
             List<Command> calls = new ArrayList<>();
             RootRunner root = command -> {
                 calls.add(command);
@@ -95,11 +101,11 @@ public class AppAccessTest {
     }
 
     @Test public void stopFailsIfProcessSurvivesOrCommandFails() {
-        AppAccess stop = new AppAccess(10, APP, null, true);
+        AppAccess stop = new AppAccess(10, APP, 1010150, null, true);
         List<Command> calls = new ArrayList<>();
         Failure busy = assertThrows(Failure.class, () -> stop.apply(command -> {
             calls.add(command);
-            return new RootRunner.Result(0, "NAME\n" + APP + ":game");
+            return new RootRunner.Result(0, "UID NAME\n1010150 " + APP + ":game");
         }));
         assertEquals("failed", busy.code);
         assertEquals(List.of(forceStop(10, APP), PROCESSES), calls);
