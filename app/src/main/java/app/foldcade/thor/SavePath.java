@@ -135,6 +135,9 @@ record SavePath(String root, String path) {
             case "{hex16}" -> validTitle(name);
             case "{hex32}" -> name.matches("[a-fA-F0-9]{32}");
             case "{dec8}" -> name.matches("[0-9]{8}");
+            // Flycast getVmuPath replaces invalid characters in the 10-byte IP.BIN product number.
+            case "{vmuA1}" -> name.matches("[^ /\\\\:*?|<>\"]{1,10}_vmu_save_A1[.]bin")
+                && name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 10 + "_vmu_save_A1.bin".length();
             case "{reg}" -> name.matches("USA|EUR|JAP");
             case "{uuid}" -> name.matches("[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");
             default -> token.startsWith("*.") ? name.toLowerCase(Locale.ROOT).endsWith(token.substring(1)) : name.equals(token);

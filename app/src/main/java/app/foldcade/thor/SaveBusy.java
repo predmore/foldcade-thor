@@ -8,6 +8,9 @@ record SaveBusy(boolean running, String title, boolean locked, boolean journal,
     SaveBusy(boolean running, String title, boolean locked, boolean journal) {
         this(running, title, locked, journal, false, false, false);
     }
+    SaveBusy withSignals(boolean playing, boolean held, boolean active) {
+        return new SaveBusy(running || playing || held, title, locked, journal, playing, held, active);
+    }
     SaveBusy withTitleState(boolean lock, boolean recovery) {
         return new SaveBusy(running, title, lock, recovery, game, open, activity);
     }

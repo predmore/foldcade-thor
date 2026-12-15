@@ -250,6 +250,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
                 case "org.dolphinemu.dolphinemu" -> "GC";
                 case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "PCSX2-Android.ini";
                 case "com.github.stenzek.duckstation" -> "settings.ini";
+                case "com.flycast.emulator" -> "data";
                 case "me.magnum.melonds", "me.magnum.melonds.nightly" -> "saves";
                 default -> "";
             };

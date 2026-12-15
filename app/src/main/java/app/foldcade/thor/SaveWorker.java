@@ -156,8 +156,7 @@ public final class SaveWorker {
         }
         boolean open = SaveSignals.open(path, uid);
         SaveBusy legacy = path.legacy() ? banana(pkg) : new SaveBusy(false, null, false, false);
-        game = new SaveBusy(legacy.running() || playing || open, legacy.title(), false, false,
-            playing, open, SaveBusy.anyActivity(dump, pkg));
+        game = legacy.withSignals(playing, open, SaveBusy.anyActivity(dump, pkg));
     }
     private void checkWrite(SavePath path) throws Exception {
         inspect(path);

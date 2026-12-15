@@ -94,6 +94,25 @@ public class SaveWireTest {
             assertEquals(true, reply.get("activity"));
         }
     }
+    @Test public void flycastMenuAllowsRestoreUntilTheVmuOpens() {
+        SavePath base = SavePath.base("com.flycast.emulator");
+        SavePath card = base.child("data").child("MK-51000_vmu_save_A1.bin");
+        String dump = "ActivityRecord{1 u0 com.flycast.emulator/.NativeGLActivity t3}";
+        assertTrue(base.rule().activities().isEmpty());
+        boolean active = SaveBusy.anyActivity(dump, base.pkg());
+        assertTrue(active);
+        SaveBusy idle = new SaveBusy(false, null, false, false);
+        idle.withSignals(false, false, active).check(true);
+        String fd = "/storage/emulated/0/Android/data/com.flycast.emulator/files/data/" + card.name();
+        assertTrue(SaveBusy.matchesFd(fd, base));
+        assertFalse(SaveBusy.matchesFd(fd, card.parent().child("OTHER_vmu_save_A1.bin")));
+        assertFalse(SaveBusy.matchesFd(card.parent().absolute() + "/vmu_save_A1.bin", base));
+        SaveBusy recheck = idle.withSignals(false, SaveBusy.matchesFd(fd, card), active);
+        assertTrue(recheck.open());
+        assertTrue(recheck.running());
+        assertThrows(IllegalStateException.class, () -> recheck.check(true));
+        recheck.check(false);
+    }
     @Test public void openDescriptorMatchesOnlyTheRequestedUnit() {
         for (String mount : List.of("/storage/emulated/0/Android/data", "/data/media/0/Android/data",
                 "/mnt/user/0/emulated/0/Android/data", "/mnt/pass_through/0/emulated/0/Android/data",
