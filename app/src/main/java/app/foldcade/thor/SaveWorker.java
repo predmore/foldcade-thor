@@ -389,7 +389,8 @@ public final class SaveWorker {
             if (write) throw new IllegalStateException("busy: Flycast home changed");
             return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
         }
-        if (fix == PSP && !stockMemoryStick(op.uid())) {
+        // PPSSPP Gold can share the PSP folder's ppsspp.ini, and Foldcade doesn't update Gold.
+        if (fix == PSP && (new File("/data/data/org.ppsspp.ppssppgold").exists() || !stockMemoryStick(op.uid()))) {
             if (write) throw new IllegalStateException("busy: Memory Stick changed");
             return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
         }
@@ -473,7 +474,7 @@ public final class SaveWorker {
                             byte[] edited, String pkg, SettingFixes.Operation op) throws Exception {
         SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, false, true);
         plan.verify(previous);
-        if (op.fix() != PSP) clearFixTemps(parent.path);
+        clearFixTemps(parent.path);
         String tmp = parent.path + "/.foldcade-fix-" + UUID.randomUUID() + ".tmp";
         try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
             boolean moved = false;

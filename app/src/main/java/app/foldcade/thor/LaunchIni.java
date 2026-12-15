@@ -31,6 +31,8 @@ record LaunchIni(Fix fix, byte[] data, String text, List<SettingsIni.Field> fiel
             if (values[0] == null || !values[0].equals(values[1])) return null;
             return new LaunchIni(fix, data, text, fields, values[0].equals("true") ? 1 : 0, insertion);
         }
+        // Usage statistics turned on without the prompt's answer is the player's opt-in: leave it alone.
+        if ("True".equals(values[1]) && !"True".equals(values[0])) return null;
         int inverse = insertion < 0 ? SECTION : 0;
         if (values[0] == null) inverse |= ANSWER;
         if (values[1] == null) inverse |= ENABLE;

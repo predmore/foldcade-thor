@@ -136,7 +136,10 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 From 0.12.0, launch settings require a stopped emulator even with `closeIdle`.
 Foldcade requests updater changes only for builds it installs and updates.
 The Qt pair must agree. PPSSPP must select the stock primary PSP tree through
-its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`.
+its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`, as
+does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since
+it can share that `ppsspp.ini`. Dolphin usage statistics the player turned on
+without answering the prompt also return `unknown` and are never changed.
 No path from an emulator file is followed.
 
 From 0.10.0, Fractal setup preserves unrelated JSON and rejects duplicate keys.

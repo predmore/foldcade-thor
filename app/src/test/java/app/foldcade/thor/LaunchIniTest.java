@@ -33,6 +33,9 @@ public class LaunchIniTest {
         assertTrue(ANALYTICS.right(optedIn));
         assertFalse(((LaunchIni) optedIn).declined());
         assertSame(optedIn.data(), optedIn.restore(7, 0));
+        // Turned on without answering the prompt: the player's opt-in, never edited.
+        assertNull(ANALYTICS.parse((header + "Enabled = True\r\n").getBytes(UTF_8)));
+        assertNull(ANALYTICS.parse((header + answer.replace("True", "False") + "Enabled = True").getBytes(UTF_8)));
         assertNull(ANALYTICS.parse((header + answer + answer).getBytes(UTF_8)));
         assertNull(ANALYTICS.parse((header + "Enabled = perhaps").getBytes(UTF_8)));
         assertNull(ANALYTICS.parse(new byte[0]));
