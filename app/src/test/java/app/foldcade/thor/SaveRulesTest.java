@@ -25,6 +25,7 @@ public class SaveRulesTest {
         SavePath file = path(pkg, rel);
         assertTrue(file.permits(false));
         assertFalse(file.writable());
+        new Request(Op.READ, file, "save-1.tmp");
         assertThrows(SecurityException.class, () -> new Request(Op.COMMIT, file, "save-1.tmp"));
         assertThrows(SecurityException.class, () -> new Request(Op.DELETE, file, ""));
     }
@@ -45,10 +46,18 @@ public class SaveRulesTest {
         new Request(Op.RENAME, unit, unit.name());
         assertFalse(unit.parent().writable());
         assertThrows(SecurityException.class, () -> new Request(Op.DELETE, unit.parent(), ""));
-        for (String part : List.of("..", ".", "a/b", "a\\b", "\0", ".foldcade-staging", "shadercache",
-                "gpu_drivers", "Shaders", "cache", "code_cache", "lib", "cheats", "patches", "load",
-                "textures", "resources", "shared_prefs", "databases", "logs", "LOGS2"))
+        for (String part : List.of("..", ".", "a/b", "a\\b", "\0", ".foldcade-staging"))
             assertThrows(part, SecurityException.class, () -> unit.child(part));
+        if (folder) for (String part : List.of("shadercache", "gpu_drivers", "Shaders", "cache", "code_cache",
+                "lib", "cheats", "patches", "load", "textures", "resources", "shared_prefs", "databases", "logs", "LOGS2")) {
+            SavePath nested = unit.child(part).child("data");
+            assertTrue(nested.readable());
+            assertEquals(unit, nested.unit());
+            new Request(Op.READ, nested, "save-1.tmp");
+            new Request(Op.COMMIT, nested, "save-1.tmp");
+            new Request(Op.DELETE, nested, "");
+            assertThrows(part, SecurityException.class, () -> unit.parent().child(part));
+        }
         if (!folder && !unit.permits(true)) {
             assertThrows(SecurityException.class, () -> new Request(Op.MKDIR, unit, ""));
             assertThrows(SecurityException.class, () -> unit.child("nested"));
@@ -91,6 +100,21 @@ public class SaveRulesTest {
         for (String pkg : List.of("aenu.aps3e", "aenu.aps3e.premium")) {
             unit(pkg, HOME + "savedata/BLUS30464-ALIAS_SKATER", true);
             read(pkg, "config/config.yml");
+            SavePath config = SavePath.base(pkg).child("config");
+            assertTrue(config.permits(true));
+            for (String name : List.of("vfs.yml", "default_config.yml")) {
+                read(pkg, "config/" + name);
+                assertTrue(config.child(name).settings());
+            }
+            SavePath flash = config.child("dev_flash");
+            assertTrue(flash.permits(true));
+            SavePath marker = flash.child(".installed");
+            assertTrue(marker.permits(false));
+            assertFalse(marker.permits(true));
+            assertFalse(marker.readable());
+            assertThrows(SecurityException.class, () -> new Request(Op.READ, marker, "save-1.tmp"));
+            assertThrows(SecurityException.class, () -> new Request(Op.COMMIT, marker, "save-1.tmp"));
+            deny(pkg, "config/other.yml", "config/dev_flash/.installed/child");
             read(pkg, HOME + "localusername");
             assertTrue(path(pkg, "logs").marker());
             assertFalse(path(pkg, "logs").readable());
@@ -122,6 +146,9 @@ public class SaveRulesTest {
         String pkg = "org.dolphinemu.dolphinemu";
         for (String region : List.of("USA", "JAP", "EUR")) unit(pkg, "GC/" + region + "/Card A/B.GCI", false);
         read(pkg, "Config/Dolphin.ini");
+        read(pkg, "GameSettings/GM8E01r2.ini");
+        assertTrue(path(pkg, "GameSettings/GM8E01r2.ini").settings());
+        deny(pkg, "GameSettings/other.xml");
         deny(pkg, "GC/USA/Card B/game.gci", "GC/USA/Card A/game.raw", "GC/PAL/Card A/game.gci", "Wii", "Config/game.xml");
     }
     @Test public void cards() {
@@ -166,6 +193,17 @@ public class SaveRulesTest {
             unit(pkg, "EmuEx/game/saves/data", true);
             deny(pkg, "EmuEx/game/config", "EmuEx/game/states/file", "config");
         }
+    }
+
+    @Test public void reservedAncestorsCannotBeBypassedByParsingAWholePath() {
+        deny("org.ppsspp.ppsspp", "PSP/SAVEDATA/cache/file");
+        deny("com.explusalpha.GbaEmu", "EmuEx/logs/saves/game/data");
+        deny(SaveRules.LEGACY, "nand/user/save/cache/file");
+        assertTrue(path(SaveRules.LEGACY, SWITCH + "/cache/logs/Shaders").writable());
+    }
+
+    @Test public void postPublishVerificationFailureIsDiagnostic() {
+        SaveWorker.verifyPublished(() -> { throw new IOException("attribute mismatch"); });
     }
 
     @Test public void byteLimitsIncludeTheBoundaryAndCountActualBytes() throws Exception {

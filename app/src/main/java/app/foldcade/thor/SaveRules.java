@@ -21,6 +21,8 @@ final class SaveRules {
                 List<String> trees, List<Unit> units, List<String> creatable, List<String> createOnly,
                 List<String> locks, List<String> activities, long maxFile) {}
 
+    static final String INSTALLED = "config/dev_flash/.installed";
+
     // Presence only. Never enumerate log files or allow an open under this marker.
     static final java.util.Map<String, String> MARKERS =
         java.util.Map.of("aenu.aps3e", "logs", "aenu.aps3e.premium", "logs");
@@ -33,9 +35,10 @@ final class SaveRules {
 
     static final List<Rule> ALL = of(SWITCH,
         new Rule(of("aenu.aps3e", "aenu.aps3e.premium"), "files/aps3e",
-            of("config/config.yml", HOME + "/localusername"), of(), of(),
+            of("config/config.yml", HOME + "/localusername", INSTALLED),
+            of("config/vfs.yml", "config/default_config.yml"), of(),
             of(new Unit(HOME + "/savedata/*", Kind.DIRECTORY)), of(HOME, HOME + "/savedata", "firmware"),
-            of("firmware/PS3UPDAT.PUP"), of(), of(".EmulatorActivity"), LARGE),
+            of("firmware/PS3UPDAT.PUP"), of(), of("aenu.aps3e.EmulatorActivity"), LARGE),
         new Rule(of("xendroid.compose.fork"), "files/compose",
             of("default_config.toml", "xenia-canary.config.toml", "config/*"), of(),
             of(CONTENT + "/Headers", "content/{hex16}/FFFE07D1/00010000"),
@@ -44,19 +47,21 @@ final class SaveRules {
             of(".xenia-canary.config.toml.lock"), of("xendroid.compose.EmulatorHostActivity"), LARGE),
         new Rule(of("dev.dfd.fractal"), "files", of("settings.xml"), of(), of(MLC + "/meta"),
             of(new Unit(MLC + "/user/*", Kind.DIRECTORY)),
-            of("mlc01/usr/save/{hex8}", MLC, MLC + "/user"), of(), of(), of(".emulation.EmulationActivity"), LARGE),
-        new Rule(of("org.dolphinemu.dolphinemu"), "files", of(), of("Config/*.ini"), of(),
+            of("mlc01/usr/save/{hex8}", MLC, MLC + "/user"), of(), of(), of("dev.dfd.fractal.emulation.EmulationActivity"), LARGE),
+        new Rule(of("org.dolphinemu.dolphinemu"), "files", of(), of("Config/*.ini", "GameSettings/*.ini"), of(),
             of(new Unit("GC/{reg}/Card A/*.gci", Kind.FILE)), of("GC/{reg}/Card A"), of(), of(),
-            of(".activities.EmulationActivity"), DEFAULT),
+            of("org.dolphinemu.dolphinemu.activities.EmulationActivity"), DEFAULT),
         new Rule(of("com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2"), "files", of(),
             of("PCSX2-Android.ini", "armsx2-settings.json", "gamesettings/*"), of(),
             of(new Unit("memcards/*.ps2", Kind.EITHER)), of("memcards", "bios"), of("bios/*"), of(), of(), DEFAULT),
         new Rule(of("com.github.stenzek.duckstation"), "files", of(), of("settings.ini", "gamesettings/*.ini"),
-            of(), of(new Unit("memcards/*.mcd", Kind.FILE)), of("memcards", "bios"), of("bios/*"), of(), of(), DEFAULT),
+            of(), of(new Unit("memcards/*.mcd", Kind.FILE)), of("memcards", "bios"), of("bios/*"), of(),
+            of("com.github.stenzek.duckstation.EmulationActivity"), DEFAULT),
         new Rule(of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"), "files", of(), of("PSP/SYSTEM/ppsspp.ini"),
             of(), of(new Unit("PSP/SAVEDATA/*", Kind.DIRECTORY)), of("PSP", "PSP/SAVEDATA"), of(), of(), of(), DEFAULT),
         new Rule(of("me.magnum.melonds", "me.magnum.melonds.nightly"), "files", of(), of(), of(),
-            of(new Unit("saves/*.sav", Kind.FILE)), of("saves"), of(), of(), of(), DEFAULT),
+            of(new Unit("saves/*.sav", Kind.FILE)), of("saves"), of(), of(),
+            of("me.magnum.melonds.ui.emulator.EmulatorActivity"), DEFAULT),
         new Rule(of("com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.NesEmu",
             "com.explusalpha.Snes9xPlus", "com.explusalpha.MdEmu"), "files", of(), of(), of(),
             of(new Unit("EmuEx/*/saves/*", Kind.EITHER)), of(), of(), of(), of(), DEFAULT));

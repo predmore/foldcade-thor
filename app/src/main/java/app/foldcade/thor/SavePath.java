@@ -51,7 +51,17 @@ record SavePath(String root, String path) {
         }
     }
     private static void validate(Rule rule, String rel) {
-        for (String part : rel.split("/")) {
+        // A unit's contents belong to the game. Only reserve names through the unit itself.
+        String[] parts = rel.split("/");
+        int depth = parts.length;
+        for (Unit unit : rule.units()) {
+            if (match(unit.pattern(), rel) == Match.BELOW) {
+                depth = unit.pattern().split("/").length;
+                break;
+            }
+        }
+        for (int i = 0; i < depth; i++) {
+            String part = parts[i];
             String lower = part.toLowerCase(Locale.ROOT);
             if (lower.startsWith("shader") || lower.startsWith("log") || DENIED.contains(lower))
                 throw new SecurityException("Reserved path");
@@ -83,6 +93,7 @@ record SavePath(String root, String path) {
         String prefix = prefix(root, pkg());
         return path.length() <= prefix.length() ? "" : path.substring(prefix.length() + 1);
     }
+    long maxFile() { return legacy() ? Long.MAX_VALUE : rule().maxFile(); }
     boolean legacy() { return HOKKAIDO.equals(root); }
     String absolute() { return LOWER + (legacy() ? "/" + LEGACY + "/files" : "") + (path.isEmpty() ? "" : "/" + path); }
     String id() { return legacy() ? root + ":" + path : DATA + (path.isEmpty() ? "" : "/" + path); }
@@ -151,13 +162,15 @@ record SavePath(String root, String path) {
     SavePath title() { return !rel().isEmpty() && rule() == SWITCH ? unit() : null; }
     boolean settings() { return !rel().isEmpty() && exact(rule().settings(), rel()); }
     boolean createOnly() { return !rel().isEmpty() && exact(rule().createOnly(), rel()); }
+    boolean presenceOnly() { return INSTALLED.equals(rel()) && rule().files().contains(INSTALLED); }
     boolean readable() {
-        if (rel().isEmpty()) return false;
+        if (rel().isEmpty() || presenceOnly()) return false;
         return writable() || createOnly() || settings() || exact(rule().files(), rel())
             || rule().trees().stream().anyMatch(t -> match(t, rel()) == Match.BELOW);
     }
     boolean permits(boolean directory) {
         if (rel().isEmpty()) return directory;
+        if (presenceOnly()) return !directory;
         Unit u = spec();
         if (u != null && match(u.pattern(), rel()) == Match.EXACT)
             return u.kind() == Kind.EITHER || u.kind() == (directory ? Kind.DIRECTORY : Kind.FILE);

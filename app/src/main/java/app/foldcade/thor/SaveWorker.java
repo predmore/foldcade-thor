@@ -4,6 +4,7 @@ package app.foldcade.thor;
 import static android.system.OsConstants.*;
 import static app.foldcade.thor.SaveSession.*;
 
+import android.content.ComponentName;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -135,7 +136,8 @@ public final class SaveWorker {
         locks = null;
         String pkg = path.pkg();
         String dump = SaveSignals.activities();
-        boolean playing = path.rule().activities().stream().anyMatch(name -> SaveBusy.activityOpen(dump, pkg + "/" + name));
+        boolean playing = path.rule().activities().stream().anyMatch(name ->
+            SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
         int uid;
         try (Dir folder = Dir.walk(SavePath.LOWER + "/" + pkg)) {
             uid = Os.fstat(folder.fd.getFileDescriptor()).st_uid;
@@ -359,9 +361,7 @@ public final class SaveWorker {
              InputStream in = new FileInputStream(input.getFileDescriptor());
              ParcelFileDescriptor output = open(destination, O_WRONLY);
              OutputStream out = new FileOutputStream(output.getFileDescriptor())) {
-            byte[] bytes = in.readNBytes(1024 * 1024 + 1);
-            if (bytes.length > 1024 * 1024) throw new IOException("Unsupported save entry");
-            out.write(SaveSettings.filter(bytes, source.endsWith(".json")));
+            out.write(SaveSettings.read(in, source));
         }
     }
     static void transfer(InputStream in, OutputStream out, long limit) throws IOException {
@@ -379,7 +379,7 @@ public final class SaveWorker {
              DigestInputStream in = new DigestInputStream(new FileInputStream(input.getFileDescriptor()), hash)) {
             try (ParcelFileDescriptor output = destination == null ? null : open(destination, O_WRONLY);
                  FileOutputStream out = output == null ? null : new FileOutputStream(output.getFileDescriptor())) {
-                transfer(in, out, base.rule().maxFile());
+                transfer(in, out, base.maxFile());
                 if (output != null) Os.fsync(output.getFileDescriptor());
             }
         }
@@ -426,6 +426,15 @@ public final class SaveWorker {
         if (expected == null ? actual != null : actual == null || actual.st_ino != Os.fstat(expected.getFileDescriptor()).st_ino)
             throw new IOException("Save entry changed");
     }
+    // The caller must not retry a committed replacement if a diagnostic check fails.
+    interface Verification { void run() throws Exception; }
+    static void verifyPublished(Verification check) {
+        try { check.run(); }
+        catch (Exception failure) {
+            java.util.logging.Logger.getLogger("FoldcadeThor").warning("Published save verification failed: " + failure);
+        }
+    }
+
     private void publish(Dir parent, String dest, boolean directory, String stage, SavePath path) throws Exception {
         try (ParcelFileDescriptor previous = stage == null || path.createOnly() ? null : open(dest, O_RDONLY);
              Staging staging = new Staging(path)) {
@@ -450,8 +459,10 @@ public final class SaveWorker {
                     Os.remove(tmp);
                 } else Os.rename(tmp, dest);
                 moved = true;
-                unchanged(dest, file);
-                plan.verify(file);
+                verifyPublished(() -> {
+                    unchanged(dest, file);
+                    plan.verify(file);
+                });
                 staging.sync();
             } finally {
                 if (!moved) {

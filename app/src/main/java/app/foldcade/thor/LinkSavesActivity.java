@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.ClipData;
 import android.net.Uri;
-import java.util.Arrays;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -24,7 +23,8 @@ public final class LinkSavesActivity extends Activity {
         DeviceController controller = DeviceController.get(this);
         controller.submit(() -> {
             boolean granted = "granted".equals(controller.root.probe(false));
-            boolean available = granted && Arrays.asList(controller.saves.available(this).roots()).containsAll(link.roots());
+            boolean available = granted && link.available(
+                SavePath.base(SaveRules.LEGACY).installed(this), () -> controller.saves.available(this));
             runOnUiThread(() -> {
                 if (!granted) { cancel("no_root"); return; }
                 if (!available) { cancel("not_installed"); return; }

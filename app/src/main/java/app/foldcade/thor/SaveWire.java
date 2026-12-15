@@ -8,7 +8,12 @@ import java.util.*;
 final class SaveWire {
     static final int FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
-    record Link(List<String> roots, List<String> trees, boolean clip) {}
+    record Link(List<String> roots, List<String> trees, boolean clip) {
+        boolean available(boolean hokkaidoInstalled, java.util.function.Supplier<SaveSession.Available> discovery) {
+            if (roots.contains(SavePath.HOKKAIDO) && !hokkaidoInstalled) return false;
+            return !roots.contains(SavePath.ANDROID) || Arrays.asList(discovery.get().roots()).contains(SavePath.ANDROID);
+        }
+    }
     static Link link(String single, String[] requested) {
         String[] roots = requested == null ? new String[]{single} : requested;
         if (roots.length == 0 || roots.length > 2) throw new SecurityException("Unknown save root");

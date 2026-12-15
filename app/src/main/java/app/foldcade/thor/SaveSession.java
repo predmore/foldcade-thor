@@ -48,7 +48,7 @@ final class SaveSession {
                 }
                 case DELETE -> path.requireWritable();
                 case READ -> {
-                    if (!path.permits(false)) throw new SecurityException("Expected readable file");
+                    if (!path.permits(false) || path.presenceOnly()) throw new SecurityException("Expected readable file");
                 }
                 case STAT, LIST -> { }
             }
@@ -94,18 +94,24 @@ final class SaveSession {
     private DataInputStream in;
     private DataOutputStream out;
 
-    record Available(List<SavePath> bases) {
+    record Available(List<SavePath> bases, boolean hokkaidoInstalled) {
         String[] packages() { return bases.stream().map(SavePath::pkg).toArray(String[]::new); }
-        String[] roots() { return bases.stream().map(SavePath::root).distinct().toArray(String[]::new); }
+        String[] roots() {
+            List<String> roots = new ArrayList<>();
+            if (hokkaidoInstalled) roots.add(SavePath.HOKKAIDO);
+            if (bases.stream().anyMatch(p -> !p.legacy())) roots.add(SavePath.ANDROID);
+            return roots.toArray(String[]::new);
+        }
     }
     Available available(Context context) {
+        boolean installed = SavePath.base(SaveRules.LEGACY).installed(context);
         try {
             Reply reply = run(context, new Request(Op.BASES, SavePath.parse(SavePath.DATA), ""));
             return new Available(reply.entries().stream().map(Entry::path).filter(p -> p.installed(context))
-                .collect(java.util.stream.Collectors.toList()));
+                .collect(java.util.stream.Collectors.toList()), installed);
         } catch (RuntimeException | IOException failure) {
             android.util.Log.w("FoldcadeThor", "Save discovery failed", failure);
-            return new Available(List.of());
+            return new Available(List.of(), installed);
         }
     }
 

@@ -25,6 +25,34 @@ public class SaveWireTest {
         assertEquals(Map.of("ok", true, "root", "granted", "installed", true, "running", true, "journal", false,
             "runningTitle", active.title(), "titleBusy", true), SaveWire.status(true, "granted", true, active, true));
     }
+    @Test public void legacyAvailabilityAndTransfersAreIndependentOfBaseDiscovery() {
+        SaveWire.Link link = SaveWire.link("hokkaido", null);
+        for (boolean installed : List.of(true, false)) {
+            SaveSession.Available empty = new SaveSession.Available(List.of(), installed);
+            assertArrayEquals(installed ? new String[]{"hokkaido"} : new String[0], empty.roots());
+            assertEquals(installed, link.available(installed, () -> { throw new AssertionError("BASES"); }));
+            assertFalse(SaveWire.link(null, new String[]{"hokkaido", "android-data"}).available(installed, () -> empty));
+        }
+        assertEquals(Long.MAX_VALUE, SavePath.base(SaveRules.LEGACY).maxFile());
+        assertEquals(64L << 20, SavePath.base("dev.eden.eden_emulator").maxFile());
+    }
+
+    @Test public void gameActivityRecordsUseShortAndCrossPackageNames() {
+        for (String component : List.of(PKG + "/.EmulationActivity",
+                "me.magnum.melonds/.ui.emulator.EmulatorActivity",
+                "me.magnum.melonds.nightly/me.magnum.melonds.ui.emulator.EmulatorActivity",
+                "aenu.aps3e/.EmulatorActivity", "aenu.aps3e.premium/aenu.aps3e.EmulatorActivity",
+                "org.dolphinemu.dolphinemu/.activities.EmulationActivity",
+                "dev.dfd.fractal/.emulation.EmulationActivity", "xendroid.compose.fork/xendroid.compose.EmulatorHostActivity",
+                "dev.eden.eden_emulator/org.yuzu.yuzu_emu.activities.EmulationActivity")) {
+            String[] parts = component.split("/");
+            String cls = parts[1].startsWith(".") ? parts[0] + parts[1] : parts[1];
+            assertEquals(List.of(cls), SavePath.rule(parts[0]).activities());
+            assertTrue(SaveBusy.activityOpen("ActivityRecord{1 u0 " + component + " t3}", component));
+            assertFalse(SaveBusy.activityOpen("ActivityRecord{1 u0 " + parts[0] + "/.MainActivity t3}", component));
+        }
+    }
+
     @Test public void treeOrderAndAvailablePackages() {
         SaveWire.Link link = SaveWire.link(null, new String[]{"android-data", "hokkaido"});
         assertEquals(List.of("primary:Android/data", "hokkaido"), link.trees());
@@ -32,8 +60,8 @@ public class SaveWireTest {
         assertThrows(SecurityException.class, () -> SaveWire.link(null, new String[]{"android-data", "appdata"}));
         assertThrows(SecurityException.class, () -> SaveWire.link(null, null));
         SaveSession.Available available = new SaveSession.Available(List.of(BASE,
-            SavePath.base("aenu.aps3e"), SavePath.base("dev.lichii.android")));
-        assertArrayEquals(new String[]{"android-data", "hokkaido"}, available.roots());
+            SavePath.base("aenu.aps3e"), SavePath.base("dev.lichii.android")), true);
+        assertArrayEquals(new String[]{"hokkaido", "android-data"}, available.roots());
         assertArrayEquals(new String[]{PKG, "aenu.aps3e", "dev.lichii.android"}, available.packages());
     }
     @Test public void statusRequiresAUnitOfTheSamePackage() {
@@ -81,6 +109,16 @@ public class SaveWireTest {
         assertTrue(SaveBusy.matchesFd(ps3.absolute() + "/data", ps3.child("other")));
         assertFalse(SaveBusy.matchesFd(ps3.absolute() + "B/data", ps3));
     }
+    @Test public void yamlKeepsRemapsIntactOrRefusesTheWholeRead() throws Exception {
+        byte[] remap = "/dev_hdd0/: /storage/custom".getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(remap, SaveSettings.read(new ByteArrayInputStream(remap), "config/vfs.yml"));
+        byte[] sensitive = "/dev_hdd0/: /storage/secret".getBytes(StandardCharsets.UTF_8);
+        assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream(sensitive), "config/vfs.yml"));
+        byte[] large = new byte[1024 * 1024 + 1];
+        Arrays.fill(large, (byte) 'a');
+        assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream(large), "config/default_config.yml"));
+    }
+
     @Test public void settingsAndModes() throws Exception {
         String ini = "[MemoryCards]\nDirectory = memcards\n[Achievements]\nName=private\n[Other]\nAPI_KEY=secret\nCard=1\n";
         assertEquals("[MemoryCards]\nDirectory = memcards\n[Other]\nCard=1\n",

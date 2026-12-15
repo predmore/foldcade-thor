@@ -79,7 +79,9 @@ signed debug Foldcade. Open StickCal first.
 ## Emulator saves
 
 With root granted, protocol 1 advertises `saves` when at least one enabled
-emulator has its base directory on disk. `savePackages` lists those packages.
+emulator has its base directory on disk or Hokkaido is installed and enabled.
+`savePackages` lists enabled packages with existing bases. The legacy Hokkaido
+root and its single-root link depend only on installation and enabled state.
 `saveRoots` lists `hokkaido`, `android-data`, or both. Android owns the package
 and `files` folders. The bridge never creates them.
 
@@ -105,10 +107,10 @@ its contents. Only explicit parent folders can be created on the way to it.
 
 | Emulator | Writable saves | Other access |
 | --- | --- | --- |
-| aPS3e | `aps3e/config/dev_hdd0/home/<8 digits>/savedata/<folder>` | Config, local username, logs folder presence. Create `aps3e/firmware/PS3UPDAT.PUP` once |
+| aPS3e | `aps3e/config/dev_hdd0/home/<8 digits>/savedata/<folder>` | Config, VFS and default YAML, local username, logs folder and firmware marker presence. Create `aps3e/firmware/PS3UPDAT.PUP` once |
 | Xendroid+ | `compose/content/<16 hex>/<8 hex>/00000001/<entry>` | Config, headers, profile |
 | Fractal | `mlc01/usr/save/<8 hex>/<8 hex>/user/<folder>` | Settings and title metadata |
-| Dolphin GC | `GC/{USA,EUR,JAP}/Card A/*.gci` | Config INIs |
+| Dolphin GC | `GC/{USA,EUR,JAP}/Card A/*.gci` | Config and GameSettings INIs |
 | ARMSX2 | `memcards/*.ps2` files and folders | Settings, create BIOS files once |
 | DuckStation | `memcards/*.mcd` | Settings, create BIOS files once |
 | Eden | Switch titles as below | Same reads as Hokkaido |
@@ -116,10 +118,12 @@ its contents. Only explicit parent folders can be created on the way to it.
 | melonDS | `saves/*.sav` | None |
 | GBA, GBC, NES, Snes9x and MD .emu | `EmuEx/*/saves/<entry>` | None |
 
-Drivers, caches, libraries, cheats, patches, mods, shaders, textures,
+Outside save units, drivers, caches, libraries, cheats, patches, mods, shaders, textures,
 resources, databases, private preferences and log contents stay hidden.
+Inside a unit, these names can be game data and are preserved.
 Settings are read-only. The marked INI settings omit credential lines and
-achievement sections. Create-only targets publish on first close and
+achievement sections. Filtered settings have a 1 MiB limit. JSON and YAML
+with potential credentials are refused as a whole. Create-only targets publish on first close and
 cannot be overwritten, renamed or deleted.
 
 Call `saves.status` on the saves authority with an advertised package and
@@ -161,8 +165,9 @@ The device executor owns a second persistent process started by Magisk
 mount namespace lets it see Hokkaido's game-state file. The helper checks UID 0,
 uses framed requests over private pipes and walks directories with pinned file
 descriptors and no symlink following. File bytes pass through private cache
-files. Listings stop at 10,000 entries. Reads and commits are capped at
-64 MiB per file, or 1 GiB for PS3, Xbox 360 and Wii U. Close stages a copy in
+files. Listings stop at 10,000 entries. Android/data reads and commits are capped at
+64 MiB per file, or 1 GiB for PS3, Xbox 360 and Wii U. Hokkaido has no transfer cap.
+Close stages a copy in
 `.foldcade-staging` under the base. Hokkaido still stages beside the title
 because Banana Native clones the entire title folder. Interrupted copies
 are hidden and cleared on the next write.
@@ -171,7 +176,8 @@ Replacements keep the existing owner, group, mode and SELinux label. New
 entries inherit the parent's owner, group, label and group permissions
 (0660 files and 2770 directories on a typical Thor). The worker checks
 these attributes and the parent's project ID (via Toybox `lsattr -p` on
-pinned descriptors) before and after publish. It verifies size and SHA-256,
+pinned descriptors) before publish. A failed recheck after publish is logged
+and the committed write still succeeds. The worker verifies size and SHA-256,
 syncs the copy and checks busy state again before atomic rename.
 The worker stops publishing 20 s
 into a request, before the session's 30 s timeout, so a write never lands after
