@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
         content.addView(button);
         button.setOnClickListener(view -> {
             button.setEnabled(false);
-            controller.submit(() -> {
+            new Thread(() -> {
                 String caller = "app.foldcade.debug";
                 String report;
                 try {
@@ -79,17 +79,18 @@ public final class MainActivity extends Activity {
                         new java.io.File(getFilesDir(), "qa.sha256").toPath()), java.nio.charset.StandardCharsets.US_ASCII).trim());
                     extras.putParcelable("apk", android.os.ParcelFileDescriptor.open(
                         new java.io.File(getFilesDir(), "qa.apk"), android.os.ParcelFileDescriptor.MODE_READ_ONLY));
-                    Bundle reply = controller.handle("app.install", null, extras, caller);
+                    AppInstall install = AppInstall.prepare(this, null, extras, caller);
+                    Bundle reply = controller.submitInstall(install).get();
                     report = reply.getBoolean("ok") ? "Installed version " + reply.getLong("versionCode")
                         : reply.getString("error") + " " + reply.getString("message");
-                } catch (Exception e) { report = e.toString(); }
+                } catch (Failure e) { report = e.code + " " + e.getMessage(); }
+                catch (Exception e) { report = e.toString(); }
                 android.util.Log.i("FoldcadeThorQA", "Dummy install " + report);
                 String result = report;
                 runOnUiThread(() -> {
                     if (!isDestroyed()) { status.setText(result); button.setEnabled(true); }
                 });
-                return null;
-            });
+            }, "thor-install-check").start();
         });
     }
 

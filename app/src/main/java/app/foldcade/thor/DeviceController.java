@@ -59,6 +59,21 @@ final class DeviceController {
         if (!(v instanceof Float) || !Float.isFinite((Float) v)) throw new Failure("bad_request", "level must be a finite float");
         return clamp((Float) v);
     }
+    // The queued task owns the file even if the waiting binder thread is interrupted.
+    Future<Bundle> submitInstall(AppInstall install) {
+        try {
+            return submit(() -> {
+                try (install) {
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return install.run(root);
+                } catch (Failure e) { return error(e.code, e.getMessage()); }
+            });
+        } catch (RuntimeException e) {
+            install.close();
+            throw e;
+        }
+    }
     Bundle handle(String method, String arg, Bundle extras) {
         return handle(method, arg, extras, null);
     }
@@ -73,13 +88,6 @@ final class DeviceController {
                     if (!rootProbed) probeRoot(false);
                     requireRoot();
                     return settings.run(root, saves, false);
-                }
-                case "app.install" -> {
-                    try (AppInstall install = AppInstall.prepare(context, arg, extras, caller)) {
-                        if (!rootProbed) probeRoot(false);
-                        requireRoot();
-                        return install.run(root);
-                    }
                 }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);

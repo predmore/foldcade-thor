@@ -26,7 +26,11 @@ import org.xmlpull.v1.XmlPullParserException;
 record AppInstall(PackageManager pm, String caller, File file, long size, Identity archive)
         implements AutoCloseable {
     static final long MAX_BYTES = 4L << 30;
-    record Identity(String pkg, long version, Set<String> signers, int flags, boolean split) {}
+    record Identity(String pkg, long version, Set<String> signers, int flags, boolean split) {
+        boolean system() {
+            return (flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+        }
+    }
 
     static void validate(String pkg, String caller, String plugin, String sha) throws Failure {
         if (!AppAccess.validName(caller) || !CallerPolicy.PINS.containsKey(caller)
@@ -46,8 +50,7 @@ record AppInstall(PackageManager pm, String caller, File file, long size, Identi
             throw new Failure("bad_request", "Expected a signed standalone APK for this package");
         }
         if (current == null) return;
-        if (!pkg.equals(current.pkg) || current.split
-                || (current.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) {
+        if (!pkg.equals(current.pkg) || current.split || current.system()) {
             throw new Failure("bad_request", "Cannot replace this app");
         }
         if (!apk.signers.equals(current.signers)) throw new Failure("signer_changed", "Signing key changed");
@@ -71,27 +74,31 @@ record AppInstall(PackageManager pm, String caller, File file, long size, Identi
         Identity apk = identity(info);
         ApplicationInfo app = info.applicationInfo;
         app.sourceDir = app.publicSourceDir = file.getPath();
-        String android = "http://schemas.android.com/apk/res/android";
         try (XmlResourceParser xml = pm.getResourcesForApplication(app).getAssets()
                 .openXmlResourceParser("AndroidManifest.xml")) {
-            int event;
-            while ((event = xml.next()) != XmlResourceParser.END_DOCUMENT) {
-                if (event != XmlResourceParser.START_TAG) continue;
-                if ("manifest".equals(xml.getName()) && (xml.getAttributeValue(null, "split") != null
-                        || xml.getAttributeValue(android, "requiredSplitTypes") != null)
-                        || "application".equals(xml.getName()) && xml.getAttributeBooleanValue(android, "isSplitRequired", false)
-                        || "uses-split".equals(xml.getName())) {
-                    throw new Failure("bad_request", "Split APKs are unsupported");
-                }
-            }
+            checkManifest(xml);
         } catch (PackageManager.NameNotFoundException | IOException | XmlPullParserException e) {
             throw new Failure("bad_request", "Cannot read the APK manifest");
         }
         return apk;
     }
 
-    private static Identity installed(PackageManager pm, String pkg) throws Failure {
-        try { return identity(pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)); }
+    static void checkManifest(XmlResourceParser xml) throws IOException, XmlPullParserException, Failure {
+        String android = "http://schemas.android.com/apk/res/android";
+        int event;
+        while ((event = xml.next()) != XmlResourceParser.END_DOCUMENT) {
+            if (event != XmlResourceParser.START_TAG) continue;
+            if ("manifest".equals(xml.getName()) && (xml.getAttributeValue(null, "split") != null
+                    || xml.getAttributeValue(android, "requiredSplitTypes") != null)
+                    || "application".equals(xml.getName()) && xml.getAttributeBooleanValue(android, "isSplitRequired", false)
+                    || "uses-split".equals(xml.getName())) {
+                throw new Failure("bad_request", "Split APKs are unsupported");
+            }
+        }
+    }
+
+    private static Identity installed(PackageManager pm, String pkg, int matchFlags) throws Failure {
+        try { return identity(pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES | matchFlags)); }
         catch (PackageManager.NameNotFoundException absent) { return null; }
     }
 
@@ -121,7 +128,7 @@ record AppInstall(PackageManager pm, String caller, File file, long size, Identi
             }
             PackageManager pm = context.getPackageManager();
             Identity archive = standalone(pm, file);
-            check(pkg, archive, installed(pm, pkg));
+            check(pkg, archive, installed(pm, pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES));
             ready = true;
             return new AppInstall(pm, caller, file, size, archive);
         } catch (IOException | ErrnoException e) {
@@ -158,13 +165,20 @@ record AppInstall(PackageManager pm, String caller, File file, long size, Identi
         throw new Failure("failed", "Android did not confirm installation");
     }
 
-    Bundle run(RootRunner root) throws Failure {
-        checkResult(root.run(Commands.install(Process.myUid() / 100_000, caller, size, file.getPath())));
-        Identity actual = installed(pm, archive.pkg);
+    static void checkInstalled(Identity archive, Identity actual) throws Failure {
         if (actual == null || !archive.pkg.equals(actual.pkg) || archive.version != actual.version
-                || !archive.signers.equals(actual.signers) || actual.split) {
+                || !archive.signers.equals(actual.signers) || actual.split || actual.system()) {
             throw new Failure("failed", "Installed APK did not match");
         }
+    }
+
+    Bundle run(RootRunner root) throws Failure {
+        // Another install may have finished while we staged or waited in the queue.
+        // Include packages removed for this user, but verify success for this user only.
+        check(archive.pkg, archive, installed(pm, archive.pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES));
+        checkResult(root.run(Commands.install(Process.myUid() / 100_000, caller, size, file.getPath())));
+        Identity actual = installed(pm, archive.pkg, 0);
+        checkInstalled(archive, actual);
         try {
             if (!caller.equals(pm.getInstallSourceInfo(archive.pkg).getInstallingPackageName())) {
                 throw new Failure("failed", "Installer did not match");

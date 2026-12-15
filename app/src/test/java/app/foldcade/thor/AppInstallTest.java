@@ -4,8 +4,14 @@ import static app.foldcade.thor.AppInstall.*;
 import static org.junit.Assert.*;
 
 import android.content.pm.ApplicationInfo;
+import android.content.res.XmlResourceParser;
 import java.io.*;
+import java.lang.reflect.Proxy;
 import java.util.Set;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
 
@@ -71,6 +77,49 @@ public class AppInstallTest {
         }
         error("signer_changed", () -> check(PKG, APK, new Identity(PKG, 1, Set.of("a"), 0, false)));
         error("downgrade", () -> check(PKG, APK, new Identity(PKG, 3, APK.signers(), 0, false)));
+    }
+
+    @Test public void readBackRejectsSystemPackagesEvenWithMatchingVersionAndSigners() throws Exception {
+        checkInstalled(APK, APK);
+        error("failed", () -> checkInstalled(APK, null));
+        for (int flags : new int[]{ApplicationInfo.FLAG_SYSTEM, ApplicationInfo.FLAG_UPDATED_SYSTEM_APP}) {
+            Identity system = new Identity(PKG, APK.version(), APK.signers(), flags, false);
+            error("failed", () -> checkInstalled(APK, system));
+        }
+    }
+
+    @Test public void baseManifestCannotRequireSplits() throws Exception {
+        scan("<application android:isSplitRequired='false'/>");
+        error("bad_request", () -> scan("<application android:isSplitRequired='true'/>"));
+        error("bad_request", () -> scan("<uses-split android:name='feature'/><application/>"));
+    }
+
+    // Supply the Android parser methods used by the scanner from a plain XML fixture.
+    private static void scan(String body) throws Exception {
+        String manifest = "<manifest xmlns:android='http://schemas.android.com/apk/res/android' package='"
+            + PKG + "'>" + body + "</manifest>";
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        NodeList tags = factory.newDocumentBuilder().parse(new InputSource(new StringReader(manifest)))
+            .getElementsByTagName("*");
+        int[] index = {-1};
+        XmlResourceParser parser = (XmlResourceParser) Proxy.newProxyInstance(
+            AppInstallTest.class.getClassLoader(), new Class<?>[]{XmlResourceParser.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals("next")) {
+                    return ++index[0] < tags.getLength() ? XmlResourceParser.START_TAG : XmlResourceParser.END_DOCUMENT;
+                }
+                Element tag = (Element) tags.item(index[0]);
+                if (method.getName().equals("getName")) return tag.getTagName();
+                String ns = (String) args[0], name = (String) args[1];
+                String value = tag.hasAttributeNS(ns, name) ? tag.getAttributeNS(ns, name) : null;
+                return switch (method.getName()) {
+                    case "getAttributeValue" -> value;
+                    case "getAttributeBooleanValue" -> Boolean.parseBoolean(value);
+                    default -> throw new AssertionError(method);
+                };
+            });
+        checkManifest(parser);
     }
 
     @Test public void pmMustConfirmAndKnownErrorsAreMapped() throws Exception {

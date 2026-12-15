@@ -95,7 +95,12 @@ It hashes a private cache copy, checks the package and current signer set,
 then pipes that copy to Android for the plugin's user. The caller, this plugin,
 Magisk, system apps, updated system apps, split APKs and bundles are excluded.
 Updates require the same signing keys and an equal or higher version code.
+These checks include packages removed for this user or installed for another user.
 The temporary copy is removed on success or failure.
+
+Copying, hashing and scanning the APK run on the calling Binder thread.
+The shared device executor handles the root probe, installation and read-back.
+Other device and save calls can wait up to three minutes for `pm install` to finish.
 
 Success returns `ok=true` and `versionCode` (long) after checking the installed
 version, signers and installer of record (the authenticated Foldcade package).
