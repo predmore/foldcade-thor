@@ -1,91 +1,177 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package app.foldcade.thor;
 
+import static app.foldcade.thor.SaveRules.*;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Stream;
 
+/** Canonical document IDs. Only the relative part below a rule's base enters its matcher. */
 record SavePath(String root, String path) {
-    private static final String SAVES = "nand/user/save";
-    /**
-     * [gameProcess] and [emulationActivity] say a game is running even when Hokkaido's
-     * last-exit record doesn't: Banana Native plays in its own process, and Hokkaido's own
-     * engine (yuzu) plays inside the main process while its emulation activity exists.
-     */
-    record Root(String pkg, List<String> files, String gameProcess, String emulationActivity) {
-        String base() { return "/data/media/0/Android/data/" + pkg + "/files"; }
-        boolean installed(Context context) {
-            try { return context.getPackageManager().getApplicationInfo(pkg, 0).enabled; }
-            catch (PackageManager.NameNotFoundException e) { return false; }
-        }
-    }
-    static final Map<String, Root> ROOTS = Map.of("hokkaido", new Root("dev.lichii.android",
-        List.of("config/config.ini", "keys/prod.keys", "nand/system/save/8000000000000010/su/avators/profiles.dat"),
-        "dev.lichii.android:game", "dev.lichii.android/org.yuzu.yuzu_emu.activities.EmulationActivity"));
+    static final String HOKKAIDO = "hokkaido", ANDROID = "android-data", DATA = "primary:Android/data";
+    static final String TEMP_PREFIX = ".foldcade-";
+    static final String LOWER = "/data/media/0/Android/data";
+    private static final Set<String> DENIED = Set.of("gpu_drivers", "cache", "code_cache", "lib", "cheats",
+        "patches", "load", "textures", "resources", "shared_prefs", "databases");
 
-    static String[] available(Context context) {
-        return ROOTS.keySet().stream().filter(id -> ROOTS.get(id).installed(context)).toArray(String[]::new);
+    static Rule rule(String pkg) {
+        for (Rule r : ALL) if (r.packages().contains(pkg)) return r;
+        throw new SecurityException("Unknown save package");
+    }
+    static SavePath base(String pkg) {
+        return LEGACY.equals(pkg) ? parse(HOKKAIDO) : parse(DATA + "/" + pkg + "/" + rule(pkg).base());
+    }
+    static String tree(String root) {
+        if (ANDROID.equals(root)) return DATA;
+        if (HOKKAIDO.equals(root)) return HOKKAIDO;
+        throw new SecurityException("Unknown save root");
     }
     static SavePath parse(String id) {
-        int colon = id.indexOf(':');
-        return colon < 0 ? new SavePath(id, "") : new SavePath(id.substring(0, colon), id.substring(colon + 1));
+        if (HOKKAIDO.equals(id)) return new SavePath(HOKKAIDO, "");
+        if (id != null && id.startsWith(HOKKAIDO + ":")) return new SavePath(HOKKAIDO, id.substring(HOKKAIDO.length() + 1));
+        if (DATA.equals(id)) return new SavePath(ANDROID, "");
+        if (id != null && id.startsWith(DATA + "/") && id.length() > DATA.length() + 1)
+            return new SavePath(ANDROID, id.substring(DATA.length() + 1));
+        throw new SecurityException("Unknown save root");
     }
     SavePath {
-        Root spec = ROOTS.get(root);
-        if (spec == null) throw new SecurityException("Unknown save root");
+        tree(root);
         if (!path.isEmpty()) {
             for (String part : path.split("/", -1)) checkName(part);
-            if (!under(path, SAVES) && !under(SAVES, path)
-                    && spec.files.stream().noneMatch(file -> under(file, path)))
-                throw new SecurityException("Outside save tree");
+            String pkg = packageOf(root, path);
+            if (ANDROID.equals(root) && LEGACY.equals(pkg)) throw new SecurityException("Legacy tree only");
+            Rule rule = rule(pkg);
+            String prefix = prefix(root, pkg);
+            if (!under(prefix, path)) {
+                if (!under(path, prefix)) throw new SecurityException("Outside save base");
+                String rel = path.substring(prefix.isEmpty() ? 0 : prefix.length() + 1);
+                if (!rel.equals(MARKERS.get(pkg))) validate(rule, rel);
+            }
         }
     }
-    /** The worker's own temporary names, hidden so a leftover never joins a save. */
-    static final String TEMP_PREFIX = ".foldcade-";
-
+    private static void validate(Rule rule, String rel) {
+        for (String part : rel.split("/")) {
+            String lower = part.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("shader") || lower.startsWith("log") || DENIED.contains(lower))
+                throw new SecurityException("Reserved path");
+        }
+        if (!visible(rule, rel)) throw new SecurityException("Outside save tree");
+    }
+    boolean marker() { return rel().equals(MARKERS.get(pkg())); }
     static void checkName(String name) {
-        if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")
-                || name.contains("\\") || name.codePoints().anyMatch(Character::isISOControl)
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")
+                || name.contains("\\") || name.startsWith(TEMP_PREFIX) || name.codePoints().anyMatch(Character::isISOControl)
                 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(name))
             throw new SecurityException("Invalid save name");
     }
-    private static boolean under(String child, String parent) {
-        return child.equals(parent) || child.startsWith(parent + "/");
+    private static String packageOf(String root, String path) {
+        return HOKKAIDO.equals(root) ? LEGACY : path.split("/", 2)[0];
     }
-    String id() { return root + ":" + path; }
+    private static String prefix(String root, String pkg) {
+        return HOKKAIDO.equals(root) ? "" : pkg + "/" + rule(pkg).base();
+    }
+    String pkg() { return packageOf(root, path); }
+    Rule rule() { return rule(pkg()); }
+    boolean installed(Context context) {
+        try { return context.getPackageManager().getApplicationInfo(pkg(), 0).enabled; }
+        catch (PackageManager.NameNotFoundException e) { return false; }
+    }
+    String rel() {
+        if (legacy()) return path;
+        if (path.isEmpty()) return "";
+        String prefix = prefix(root, pkg());
+        return path.length() <= prefix.length() ? "" : path.substring(prefix.length() + 1);
+    }
+    boolean legacy() { return HOKKAIDO.equals(root); }
+    String absolute() { return LOWER + (legacy() ? "/" + LEGACY + "/files" : "") + (path.isEmpty() ? "" : "/" + path); }
+    String id() { return legacy() ? root + ":" + path : DATA + (path.isEmpty() ? "" : "/" + path); }
     String name() { return path.isEmpty() ? root : path.substring(path.lastIndexOf('/') + 1); }
     SavePath child(String name) {
         checkName(name);
         return new SavePath(root, path.isEmpty() ? name : path + "/" + name);
     }
     SavePath parent() { return new SavePath(root, path.substring(0, Math.max(0, path.lastIndexOf('/')))); }
+    private static boolean under(String child, String parent) {
+        return parent.isEmpty() || child.equals(parent) || child.startsWith(parent + "/");
+    }
     boolean descendantOf(SavePath other) {
-        return root.equals(other.root) && !path.equals(other.path) && (other.path.isEmpty() || under(path, other.path));
+        return root.equals(other.root) && !path.equals(other.path) && under(path, other.path);
     }
-    boolean readable() { return path.startsWith(SAVES + "/") || ROOTS.get(root).files.contains(path); }
-    boolean profile() {
-        return path.matches(SAVES + "/([a-fA-F0-9]{16}/[a-fA-F0-9]{32}|account/(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}))");
-    }
-    SavePath title() {
-        String[] parts = path.split("/", 7);
-        if (parts.length < 6 || !path.startsWith(SAVES + "/")) return null;
-        SavePath profile = new SavePath(root, SAVES + "/" + parts[3] + "/" + parts[4]);
-        return profile.profile() && validTitle(parts[5]) ? profile.child(parts[5]) : null;
-    }
+
     static boolean validTitle(String name) { return name.matches("[a-fA-F0-9]{16}"); }
-    boolean writable() { return title() != null; }
-    void requireWritable() { if (!writable()) throw new SecurityException("Read-only save path"); }
-    /** The user partition, saves, storage, account or profile folder: a restore on a fresh install may create one, and nothing else here. */
-    boolean creatableFolder() {
-        return path.equals("nand/user") || path.equals(SAVES)
-            || path.matches(SAVES + "/(?:[a-fA-F0-9]{16}|account)") || profile();
+    private static boolean segment(String token, String name) {
+        return switch (token) {
+            case "*" -> true;
+            case "{hex8}" -> name.matches("[a-fA-F0-9]{8}");
+            case "{hex16}" -> validTitle(name);
+            case "{hex32}" -> name.matches("[a-fA-F0-9]{32}");
+            case "{dec8}" -> name.matches("[0-9]{8}");
+            case "{reg}" -> name.matches("USA|EUR|JAP");
+            case "{uuid}" -> name.matches("[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");
+            default -> token.startsWith("*.") ? name.toLowerCase(Locale.ROOT).endsWith(token.substring(1)) : name.equals(token);
+        };
     }
-    /** Where new folders may be created: the save root, a storage id or account folder, a profile, or within a title. */
-    boolean acceptsFolders() { return path.equals("nand") || creatableFolder() || writable(); }
-    /**
-     * The folder that holds a write's temporary copy: the profile above a title, so no title tree
-     * ever contains one, or the parent of a creatable folder. Same filesystem, so rename stays atomic.
-     */
-    SavePath staging() { return writable() ? title().parent() : parent(); }
+    private enum Match { NONE, ANCESTOR, EXACT, BELOW }
+    private static Match match(String pattern, String rel) {
+        if (rel.isEmpty()) return Match.ANCESTOR;
+        String[] tokens = pattern.split("/"), names = rel.split("/");
+        for (int i = 0; i < Math.min(tokens.length, names.length); i++)
+            if (!segment(tokens[i], names[i])) return Match.NONE;
+        return names.length == tokens.length ? Match.EXACT : names.length < tokens.length ? Match.ANCESTOR : Match.BELOW;
+    }
+    private static boolean exact(List<String> patterns, String rel) {
+        return patterns.stream().anyMatch(p -> match(p, rel) == Match.EXACT);
+    }
+    private static boolean visible(Rule r, String rel) {
+        for (String tree : r.trees()) if (match(tree, rel) != Match.NONE) return true;
+        for (Unit u : r.units()) {
+            Match m = match(u.pattern(), rel);
+            if (m != Match.NONE && (m != Match.BELOW || u.kind() != Kind.FILE)) return true;
+        }
+        return Stream.of(r.files(), r.settings(), r.createOnly(), r.creatable()).flatMap(List::stream)
+            .anyMatch(p -> match(p, rel) == Match.EXACT || match(p, rel) == Match.ANCESTOR);
+    }
+    private Unit spec() {
+        if (rel().isEmpty()) return null;
+        for (Unit u : rule().units()) {
+            Match m = match(u.pattern(), rel());
+            if (m == Match.EXACT || m == Match.BELOW) return u;
+        }
+        return null;
+    }
+    SavePath unit() {
+        Unit u = spec();
+        if (u == null) return null;
+        int depth = u.pattern().split("/").length;
+        return parse(base(pkg()).id() + (legacy() ? "" : "/") +
+            String.join("/", Arrays.copyOf(rel().split("/"), depth)));
+    }
+    boolean profile() { return rule() == SWITCH && exact(List.of(PROFILE, USER), rel()); }
+    SavePath title() { return !rel().isEmpty() && rule() == SWITCH ? unit() : null; }
+    boolean settings() { return !rel().isEmpty() && exact(rule().settings(), rel()); }
+    boolean createOnly() { return !rel().isEmpty() && exact(rule().createOnly(), rel()); }
+    boolean readable() {
+        if (rel().isEmpty()) return false;
+        return writable() || createOnly() || settings() || exact(rule().files(), rel())
+            || rule().trees().stream().anyMatch(t -> match(t, rel()) == Match.BELOW);
+    }
+    boolean permits(boolean directory) {
+        if (rel().isEmpty()) return directory;
+        Unit u = spec();
+        if (u != null && match(u.pattern(), rel()) == Match.EXACT)
+            return u.kind() == Kind.EITHER || u.kind() == (directory ? Kind.DIRECTORY : Kind.FILE);
+        return directory ? !(settings() || createOnly() || exact(rule().files(), rel())) : readable();
+    }
+    boolean writable() { return spec() != null; }
+    void requireWritable() { if (!writable()) throw new SecurityException("Read-only save path"); }
+    boolean creatableFolder() { return !rel().isEmpty() && exact(rule().creatable(), rel()); }
+    boolean acceptsFolders() {
+        if (pkg().isEmpty() || !under(path, prefix(root, pkg()))) return false;
+        if (writable()) return permits(true);
+        return Stream.of(rule().creatable().stream(), rule().createOnly().stream(), rule().units().stream().map(Unit::pattern))
+            .flatMap(s -> s).anyMatch(p -> match(p, rel()) == Match.ANCESTOR &&
+                p.split("/").length == (rel().isEmpty() ? 1 : rel().split("/").length + 1));
+    }
+    SavePath staging() { return writable() ? unit().parent() : parent(); }
 }

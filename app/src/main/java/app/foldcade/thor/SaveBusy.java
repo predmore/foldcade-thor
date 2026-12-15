@@ -3,7 +3,40 @@ package app.foldcade.thor;
 
 import java.util.function.IntPredicate;
 
-record SaveBusy(boolean running, String title, boolean locked, boolean journal) {
+record SaveBusy(boolean running, String title, boolean locked, boolean journal,
+                boolean game, boolean open, boolean activity) {
+    SaveBusy(boolean running, String title, boolean locked, boolean journal) {
+        this(running, title, locked, journal, false, false, false);
+    }
+    SaveBusy withTitleState(boolean lock, boolean recovery) {
+        return new SaveBusy(running, title, lock, recovery, game, open, activity);
+    }
+    static boolean anyActivity(String dump, String pkg) {
+        for (String line : dump.split("\n")) {
+            int at = line.indexOf("ActivityRecord{");
+            if (at >= 0 && line.indexOf(" " + pkg + "/", at) >= 0) return true;
+        }
+        return false;
+    }
+    static boolean matchesFd(String target, SavePath scope) {
+        if (target.endsWith(" (deleted)")) target = target.substring(0, target.length() - 10);
+        for (String mount : java.util.List.of("/storage/emulated/0", "/data/media/0",
+                "/mnt/user/0/emulated/0", "/mnt/pass_through/0/emulated/0", "/data/data", "/data/user/0")) {
+            boolean internal = mount.equals("/data/data") || mount.equals("/data/user/0");
+            String prefix = mount + (internal ? "/" : "/Android/data/") + scope.pkg() + "/" + scope.rule().base() + "/";
+            if (!target.startsWith(prefix)) continue;
+            SavePath unit = scope.unit();
+            String rel = target.substring(prefix.length());
+            if (unit != null) return rel.equals(unit.rel()) || rel.startsWith(unit.rel() + "/");
+            try {
+                SavePath base = SavePath.base(scope.pkg());
+                SavePath file = SavePath.parse(base.id() + (base.legacy() ? "" : "/") + rel);
+                return file.writable() || file.createOnly();
+            } catch (SecurityException ignored) { return false; }
+        }
+        return false;
+    }
+
     static final String[] JOURNALS = {".new", ".re", ".restore", ".pend1", ".pend2", ".restore-set", ".old"};
 
     static SaveBusy game(String log, IntPredicate alive) {

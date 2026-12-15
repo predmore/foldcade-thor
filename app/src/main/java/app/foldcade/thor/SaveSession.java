@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 
 /** Owned by the device executor. Only the installed APK path ever enters a shell command. */
 final class SaveSession {
-    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS }
+    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES }
     record Entry(SavePath path, boolean directory, long size, long modified) {
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(path.id()); out.writeBoolean(directory); out.writeLong(size); out.writeLong(modified);
@@ -23,10 +23,35 @@ final class SaveSession {
             if (op == Op.COMMIT || op == Op.READ) {
                 if (!arg.matches("save-[0-9]+\\.tmp")) throw new SecurityException("Invalid staging file");
             }
-            if (op == Op.RENAME) SavePath.checkName(arg);
-            if (op == Op.STATUS && !arg.isEmpty() && !SavePath.validTitle(arg)) throw new IllegalArgumentException("Invalid title");
-            if (op == Op.MKDIR && path.creatableFolder()) { /* An empty storage, account or profile folder. */ }
-            else if (op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS) path.requireWritable();
+            switch (op) {
+                case STATUS -> {
+                    if (!path.equals(SavePath.base(path.pkg())) && path.unit() == null)
+                        throw new SecurityException("Invalid status document");
+                    if (!arg.isEmpty() && (path.rule() != SaveRules.SWITCH || !SavePath.validTitle(arg)
+                            || path.title() != null && !path.title().name().equalsIgnoreCase(arg)))
+                        throw new IllegalArgumentException("Invalid title");
+                }
+                case BASES -> {
+                    if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                }
+                case RENAME -> {
+                    path.requireWritable();
+                    path.parent().child(arg).requireWritable();
+                }
+                case CREATE, CHECK, COMMIT -> {
+                    if (!path.createOnly()) path.requireWritable();
+                    if (!path.permits(false)) throw new SecurityException("Expected file");
+                }
+                case MKDIR -> {
+                    if (!path.creatableFolder()) path.requireWritable();
+                    if (!path.permits(true)) throw new SecurityException("Expected directory");
+                }
+                case DELETE -> path.requireWritable();
+                case READ -> {
+                    if (!path.permits(false)) throw new SecurityException("Expected readable file");
+                }
+                case STAT, LIST -> { }
+            }
         }
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(op.name()); out.writeUTF(path.id()); out.writeUTF(arg); out.flush();
@@ -44,6 +69,7 @@ final class SaveSession {
             if (busy != null) {
                 out.writeBoolean(busy.running()); out.writeUTF(busy.title() == null ? "" : busy.title());
                 out.writeBoolean(busy.locked()); out.writeBoolean(busy.journal());
+                out.writeBoolean(busy.game()); out.writeBoolean(busy.open()); out.writeBoolean(busy.activity());
             }
         }
         static Reply receive(DataInputStream in) throws IOException {
@@ -53,7 +79,8 @@ final class SaveSession {
             if (in.readBoolean()) {
                 boolean running = in.readBoolean();
                 String title = in.readUTF();
-                busy = new SaveBusy(running, title.isEmpty() ? null : title, in.readBoolean(), in.readBoolean());
+                busy = new SaveBusy(running, title.isEmpty() ? null : title, in.readBoolean(), in.readBoolean(),
+                    in.readBoolean(), in.readBoolean(), in.readBoolean());
             }
             return new Reply(entries, busy);
         }
@@ -66,6 +93,21 @@ final class SaveSession {
     private Process child;
     private DataInputStream in;
     private DataOutputStream out;
+
+    record Available(List<SavePath> bases) {
+        String[] packages() { return bases.stream().map(SavePath::pkg).toArray(String[]::new); }
+        String[] roots() { return bases.stream().map(SavePath::root).distinct().toArray(String[]::new); }
+    }
+    Available available(Context context) {
+        try {
+            Reply reply = run(context, new Request(Op.BASES, SavePath.parse(SavePath.DATA), ""));
+            return new Available(reply.entries().stream().map(Entry::path).filter(p -> p.installed(context))
+                .collect(java.util.stream.Collectors.toList()));
+        } catch (RuntimeException | IOException failure) {
+            android.util.Log.w("FoldcadeThor", "Save discovery failed", failure);
+            return new Available(List.of());
+        }
+    }
 
     void close() {
         if (child != null) child.destroyForcibly();

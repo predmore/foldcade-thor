@@ -5,6 +5,26 @@
         tools:ignore="QueryAllPackagesPermission" />
     <queries>
         <package android:name="dev.lichii.android" />
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="aenu.aps3e" />
+        <package android:name="aenu.aps3e.premium" />
+        <package android:name="xendroid.compose.fork" />
+        <package android:name="dev.dfd.fractal" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="com.armsx2" />
+        <package android:name="com.armsx2.nightly" />
+        <package android:name="come.nanodata.armsx2" />
+        <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="me.magnum.melonds" />
+        <package android:name="me.magnum.melonds.nightly" />
+        <package android:name="com.explusalpha.GbaEmu" />
+        <package android:name="com.explusalpha.GbcEmu" />
+        <package android:name="com.explusalpha.NesEmu" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="com.explusalpha.MdEmu" />
         <package android:name="app.foldcade" />
         <package android:name="app.foldcade.debug" />
     </queries>
