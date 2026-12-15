@@ -4,7 +4,7 @@ package app.foldcade.thor;
 import java.util.List;
 import java.util.Locale;
 
-/** The only shell command factory. No request text is ever concatenated into a shell. */
+/** The only shell command factory. Package arguments must pass both app policy and shell syntax checks. */
 public final class Commands {
     private Commands() {}
     public enum Fan {
@@ -50,6 +50,30 @@ public final class Commands {
         @Override public String toString() { return shell; }
         @Override public boolean equals(Object o) { return o instanceof Command && shell.equals(((Command) o).shell); }
         @Override public int hashCode() { return shell.hashCode(); }
+    }
+    enum Grant {
+        USAGE("usage", "GET_USAGE_STATS"), SETTINGS("settings", "WRITE_SETTINGS"),
+        FILES("files", "MANAGE_EXTERNAL_STORAGE");
+        final String wire, op;
+        Grant(String wire, String op) { this.wire = wire; this.op = op; }
+        static Grant parse(String arg) {
+            for (Grant grant : values()) if (grant.wire.equals(arg)) return grant;
+            return null;
+        }
+    }
+    static final Command PROCESSES = new Command("ps -A -o NAME");
+    private static String target(int user, String pkg, boolean uid) {
+        if (user < 0 || !AppAccess.validName(pkg)) throw new IllegalArgumentException("Invalid app target");
+        return " --user " + user + (uid ? " --uid " : " ") + pkg;
+    }
+    static Command appOpGet(int user, String pkg, Grant grant) {
+        return new Command("appops get" + target(user, pkg, false) + " " + grant.op);
+    }
+    static Command appOpAllow(int user, String pkg, Grant grant) {
+        return new Command("appops set" + target(user, pkg, grant == Grant.FILES) + " " + grant.op + " allow");
+    }
+    static Command forceStop(int user, String pkg) {
+        return new Command("am force-stop" + target(user, pkg, false));
     }
     public static final Command ID = new Command("id -u");
     public static final Command FAN_GET = new Command("/system/bin/fanctl get");

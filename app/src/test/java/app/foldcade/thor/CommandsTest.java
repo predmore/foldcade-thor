@@ -51,4 +51,17 @@ public class CommandsTest {
         assertTrue(BRIGHTNESS_MODULE.toString().contains("test ! -e /data/adb/modules/thor-screenbright/disable"));
         assertTrue(BRIGHTNESS_MODULE.toString().contains("test ! -e /data/adb/modules/thor-screenbright/remove"));
     }
+    @Test public void appCommandsAreTypedAndUserScoped() {
+        assertEquals("ps -A -o NAME", PROCESSES.toString());
+        assertEquals("am force-stop --user 10 a.b", forceStop(10, "a.b").toString());
+        assertEquals("appops get --user 0 a.b MANAGE_EXTERNAL_STORAGE", appOpGet(0, "a.b", Grant.FILES).toString());
+        assertEquals("appops set --user 0 --uid a.b MANAGE_EXTERNAL_STORAGE allow", appOpAllow(0, "a.b", Grant.FILES).toString());
+        assertEquals("appops set --user 10 a.b GET_USAGE_STATS allow", appOpAllow(10, "a.b", Grant.USAGE).toString());
+        assertEquals("appops set --user 10 a.b WRITE_SETTINGS allow", appOpAllow(10, "a.b", Grant.SETTINGS).toString());
+        for (Grant grant : Grant.values()) assertEquals(grant, Grant.parse(grant.wire));
+        for (String bad : new String[]{null, "FILES", "usage ", "files;id"}) assertNull(Grant.parse(bad));
+        assertThrows(IllegalArgumentException.class, () -> forceStop(-1, "a.b"));
+        assertThrows(IllegalArgumentException.class, () -> appOpGet(0, "a.b;id", Grant.FILES));
+        assertThrows(IllegalArgumentException.class, () -> appOpAllow(0, "a.b\n", Grant.USAGE));
+    }
 }
