@@ -3,6 +3,7 @@ package app.foldcade.thor;
 
 import static android.system.OsConstants.*;
 import static app.foldcade.thor.SaveSession.*;
+import static app.foldcade.thor.SettingFixes.*;
 
 import android.content.ComponentName;
 import android.os.ParcelFileDescriptor;
@@ -225,7 +226,7 @@ public final class SaveWorker {
         List<String> names = new ArrayList<>();
         try (var stream = Files.newDirectoryStream(new File(directory).toPath())) {
             for (var child : stream) {
-                if (names.size() >= 10_000) throw new IOException("Unsupported save entry");
+                if (names.size() >= ENTRY_LIMIT) throw new ScanLimit("Directory exceeds 10,000 entries");
                 names.add(child.getFileName().toString());
             }
         }
@@ -265,9 +266,87 @@ public final class SaveWorker {
         }
     }
 
+    private static boolean stranded(Fix fix, Config config, String pkg) throws Exception {
+        for (String path : fix.probes(config)) {
+            File card = new File(SavePath.LOWER + "/" + pkg + "/files", path);
+            try (Dir dir = Dir.walk(card.getParent())) {
+                StructStat entry = stat(dir.path + "/" + card.getName());
+                if (entry != null && entry.st_size > 0) return true;
+            } catch (ErrnoException e) { if (!missing(e)) throw e; }
+        }
+        return false;
+    }
+
+    // No game identifier is supplied by the caller. Any relevant override prevents global setup.
+    static boolean shadowed(Operation op, Config config) throws Exception {
+        if (op.inverse() != Operation.APPLY) return false;
+        Fix fix = op.fix();
+        String pkg = op.pkg();
+        if (!fix.external()) return config.shadowed();
+        String files = SavePath.LOWER + "/" + pkg + "/files";
+        SettingsIni ini = (SettingsIni) config;
+        if (!ini.autoOverrides()) return false;
+        List<String> folders = fix == RETRO ? SettingsIni.retroFolders(pkg, ini.retroDirectory())
+            : List.of(files + (fix == DUCK ? "/gamesettings" : "/GameSettings"));
+        if (folders.isEmpty()) throw new IOException("Unsupported override directory");
+        OverrideBudget budget = new OverrideBudget();
+        for (String folder : folders) if (scanOverrides(folder, fix, budget)) return true;
+        return false;
+    }
+
+    private static final int ENTRY_LIMIT = 10_000;
+    static final class ScanLimit extends IOException {
+        ScanLimit(String message) { super(message); }
+    }
+
+    static final class OverrideBudget {
+        private int entries = ENTRY_LIMIT, remaining = 4 * LIMIT;
+
+        void entry() throws ScanLimit {
+            if (--entries < 0) throw new ScanLimit("Override scan exceeds 10,000 files and directories");
+        }
+
+        boolean check(Fix fix, byte[] bytes) throws IOException {
+            if (bytes.length > LIMIT) throw new ScanLimit("Override file exceeds 1 MiB");
+            if ((remaining -= bytes.length) < 0) throw new ScanLimit("Override scan exceeds 4 MiB");
+            if (!(fix.parseOverride(bytes) instanceof SettingsIni ini)) throw new IOException("Invalid override");
+            return ini.override();
+        }
+    }
+
+    private static boolean scanOverrides(String folder, Fix fix, OverrideBudget budget) throws Exception {
+        Dir root;
+        try { root = Dir.walk(folder); }
+        catch (ErrnoException e) { if (missing(e)) return false; throw e; }
+        try (root) {
+            if (fix != RETRO) return overrides(root.path, fix, budget, SaveWorker::configBytes);
+            for (String core : names(root.path)) {
+                String path = root.path + "/" + core;
+                StructStat entry = stat(path);
+                if (entry == null || !S_ISDIR(entry.st_mode)) continue;
+                budget.entry();
+                try (Dir dir = new Dir(path)) {
+                    if (overrides(dir.path, fix, budget, SaveWorker::configBytes)) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    interface OverrideReader { byte[] read(String path) throws Exception; }
+
+    static boolean overrides(String directory, Fix fix, OverrideBudget budget, OverrideReader reader) throws Exception {
+        for (String name : names(directory)) {
+            if (!name.toLowerCase(Locale.ROOT).endsWith(fix == RETRO ? ".cfg" : ".ini")) continue;
+            budget.entry();
+            if (budget.check(fix, reader.read(directory + "/" + name))) return true;
+        }
+        return false;
+    }
+
     private Reply fix(Request request) throws Exception {
         SettingFixes.Operation op = SettingFixes.Operation.decode(request);
-        String pkg = request.path().pkg();
+        String pkg = op.pkg();
         SettingFixes.Fix fix = op.fix();
         boolean write = request.op() == Op.FIX_WRITE;
         if (op.expected().equals("idle")) {
@@ -275,7 +354,9 @@ public final class SaveWorker {
             return new Reply(List.of(), null);
         }
         // /data/data is the physical user-0 directory. /data/user/0 can be a symlink.
-        File target = new File("/data/data/" + pkg, fix.file());
+        File target = fix.path(pkg);
+        if (write && fix.external() && !"true".equals(SaveAttributes.command(
+                "/system/bin/getprop", "ro.fuse.bpf.is_running"))) throw new IllegalStateException("fuse");
         try (Dir parent = Dir.walk(target.getParent())) {
             String dest = parent.path + "/" + target.getName();
             checkPrefs(fix, dest);
@@ -290,29 +371,42 @@ public final class SaveWorker {
                 try (InputStream in = new FileInputStream(previous.getFileDescriptor())) {
                     data = in.readNBytes(SettingFixes.LIMIT + 1);
                 }
-                ExConfig config = fix.parse(data);
-                boolean apply = op.inverse() == SettingFixes.Operation.APPLY;
-                boolean right = config != null && config.value() == fix.target();
+                Config config = fix.parse(data);
+                boolean apply = op.inverse() == Operation.APPLY;
+                boolean right = config != null && fix.right(config);
                 byte[] edited = null;
+                boolean risk = false;
                 if (config != null) {
-                    int targetValue = apply ? fix.target() : op.inverse();
-                    edited = !apply && !right ? data : config.edit(targetValue);
+                    try {
+                        if (shadowed(op, config)) {
+                            if (write) throw new IllegalStateException("busy: game override");
+                            return new Reply(List.of(), null, Snapshot.unavailable("shadowed"));
+                        }
+                        risk = stranded(fix, config, pkg);
+                    } catch (Exception e) {
+                        if (write) throw e;
+                        return new Reply(List.of(), null, e instanceof ScanLimit
+                            ? Snapshot.scanLimit(e.getMessage()) : Snapshot.unavailable("unknown"));
+                    }
+                    if (write && apply && risk && !op.confirmed()) throw new IllegalStateException("busy: card in use");
+                    edited = apply ? (right ? data : config.edit(fix.target()))
+                        : config.restore(op.inverse(), fix.target());
+                    if (edited != null && edited != data && fix.parse(edited) == null) edited = null;
                 }
                 if (!write) {
-                    SettingFixes.Snapshot result = edited == null ? SettingFixes.Snapshot.unavailable("unknown")
-                        : new SettingFixes.Snapshot(right ? "right" : "wrong", data,
-                            SettingFixes.hash(data), SettingFixes.hash(edited));
+                    Snapshot result = edited == null ? Snapshot.unavailable("unknown")
+                        : new Snapshot(right ? "right" : "wrong", data, hash(data), hash(edited), risk);
                     return new Reply(List.of(), null, result);
                 }
                 if (edited == null || Arrays.equals(data, edited) || !SettingFixes.hash(data).equals(op.expected()))
                     throw new IllegalStateException("busy: settings changed");
                 requireStopped(pkg, op.uid());
                 publishFix(parent, previous, dest, data, edited, pkg, op);
-                ExConfig actual = fix.parse(configBytes(dest));
+                Config actual = fix.parse(configBytes(dest));
                 if (actual == null || !Arrays.equals(edited, actual.data())) throw new IOException("Settings changed");
                 String hash = SettingFixes.hash(edited);
                 return new Reply(List.of(), null, new SettingFixes.Snapshot(
-                    actual.value() == fix.target() ? "right" : "wrong", edited, hash, hash));
+                    fix.right(actual) ? "right" : "wrong", edited, hash, hash, stranded(fix, actual, pkg)));
             }
         } catch (Exception e) {
             if (!write && missing(e)) return new Reply(List.of(), null, SettingFixes.Snapshot.unavailable("missing"));
@@ -347,6 +441,10 @@ public final class SaveWorker {
                 plan.verify(file);
                 plan.verify(previous);
                 if (!Arrays.equals(configBytes(dest), data)) throw new IllegalStateException("busy: settings changed");
+                requireStopped(pkg, op.uid());
+                Config config = op.fix().parse(data);
+                if (shadowed(op, config) || (op.inverse() == Operation.APPLY && !op.confirmed()
+                        && stranded(op.fix(), config, pkg))) throw new IllegalStateException("busy: settings changed");
                 requireStopped(pkg, op.uid());
                 checkPrefs(op.fix(), dest);
                 unchanged(tmp, file);

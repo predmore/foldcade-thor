@@ -118,9 +118,14 @@ From 0.5.0, the device authority advertises `settings` with root on Android user
 0 when a supported emulator is installed and enabled. `settingFixes` (String[])
 lists each fix with at least one eligible version. Older hosts can ignore both.
 
-| Fix ID | Packages under `com.explusalpha.` | Minimum versionCode | Only change |
+| Fix ID | Packages | Minimum versionCode | Only change |
 | --- | --- | --- | --- |
-| `ex.launchNoState` | GbaEmu, GbcEmu, NesEmu, Snes9xPlus, MdEmu | 16010585 | Private `files/config`, EX v2 record 98 → 1 (Main Slot (No State)) |
+| `ex.launchNoState` | `com.explusalpha.` + GbaEmu, GbcEmu, NesEmu, Snes9xPlus, MdEmu | 16010585 | Private `files/config`, EX v2 record 98 → 1 (Main Slot (No State)) |
+| `melonds.saveNotBesideRom` | `me.magnum.melonds` and .nightly | 40 | Preferences `use_rom_dir=false` |
+| `duckstation.cardPerGame` | `com.github.stenzek.duckstation` | 12650 | Memory card 1 → PerGameTitle. Keep PerGameFileTitle |
+| `dolphin.slotAFolder` | `org.dolphinemu.dolphinemu` | 43134 | GameCube Slot A → GCI folder (8) |
+| `retroarch.saveSorting` | `com.retroarch`, .aarch64 and .ra32 | 1763607214 | Sort saves by core only, outside content folders |
+| `armsx2.perGameCardOff` | `com.armsx2` and .nightly | 1891 | `ARMSX2.xml` preference `memcard.perGame=false`. Leave the generated INI alone |
 
 All three calls take the fix ID as `arg` and the exact package as string extra
 `package`. No caller-supplied paths, keys or values are accepted.
@@ -133,18 +138,32 @@ All three calls take the fix ID as `arg` and the exact package as string extra
   removing the record if it was absent. If the player already changed it,
   restore leaves it alone.
 
-A successful reply has `ok=true`, `state` (right, wrong, missing or unknown),
+A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or unknown),
 `running`, `phase` (none, kept, applied, restored or failed), `canRestore`,
 `stranded` (always false for EX) and `version` (long versionCode). Missing
 files are never created. Unknown versions below the minimum, malformed records,
 duplicate launch modes and unknown enum values are never edited.
 
+From 0.7.0, the five fixes after EX can switch save containers. A relevant
+per-game override returns `shadowed` on status or apply. It blocks setup.
+Restore can still undo the global change and leaves the override alone.
+If a scan exceeds 10,000 files and directories, 1 MiB per file or 4 MiB total,
+the reply has `state=unknown` and `detail` explains which limit was reached.
+The plugin never moves saves. It reports `stranded=true` for a nonempty default DuckStation shared
+card or Dolphin Slot A raw card and waits for an explicit `again=true` tap.
+
+For automatic apply, Foldcade must also check for melonDS saves beside ROMs,
+DuckStation cards in the resolved folder, RetroArch saves in the old layout
+and ARMSX2 serial cards. For these four fixes, pass `hostChecked=true` only
+after ruling out stranded progress. Otherwise apply returns the current state
+without editing. If progress may be hidden, ask before passing `again=true`.
+
 Writes require every process to be gone. Apply and restore may pass
 `closeIdle=true` to stop a cached process only after confirming there is no
 activity, including a paused game. Otherwise a running emulator blocks writes
-with `busy`. Both flags default to false. The save worker rechecks processes,
+with `busy`. All flags default to false. The save worker rechecks processes,
 content and identity before atomic rename. It preserves owner, group, mode,
-SELinux label and project ID. Private files are limited to 1 MiB. A pending
+SELinux label and project ID. Settings files are limited to 1 MiB. A pending
 preferences `.xml.bak` blocks preference edits.
 
 The plugin keeps a journal per fix, package and first install time, the full
@@ -340,7 +359,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.6.0 in `app/build.gradle.kts`.
+`versionName` is 0.7.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

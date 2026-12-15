@@ -18,22 +18,42 @@ public class SettingFixesTest {
         Pattern.CASE_INSENSITIVE);
 
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
+        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO), ALL);
+        assertDestination(EX, "files/config", Format.EX_CONFIG, 98, 1);
+        assertDestination(MELON, "shared_prefs/<pkg>_preferences.xml", Format.PREFS_XML, 0, 0);
+        assertDestination(ARMS, "shared_prefs/ARMSX2.xml", Format.PREFS_XML, 0, 0);
+        assertDestination(DUCK, "files/settings.ini", Format.INI, 0, 0);
+        assertDestination(DOLPHIN, "files/Config/Dolphin.ini", Format.INI, 0, 0);
+        assertDestination(RETRO, "files/retroarch.cfg", Format.CFG, 0, 0);
+        assertEquals(Set.of(GBC, "com.explusalpha.GbaEmu", "com.explusalpha.NesEmu",
+            "com.explusalpha.MdEmu", "com.explusalpha.Snes9xPlus"), Set.copyOf(EX.packages()));
+        assertEquals(Set.of("com.armsx2", "com.armsx2.nightly"), Set.copyOf(ARMS.packages()));
+        assertNull(find(ARMS.id(), "come.nanodata.armsx2"));
+        Set<String> keys = new HashSet<>();
         for (Fix fix : ALL) {
-            assertFalse(fix.key(), DENY.matcher(fix.key()).find());
-            assertFalse(fix.key(), SaveSettings.SECRET.matcher(fix.key()).find());
-            assertEquals(Format.EX_CONFIG, fix.format());
-            assertEquals("files/config", fix.file());
-            assertEquals("CFGKEY_AUTOSAVE_LAUNCH_MODE", fix.key());
-            assertEquals(98, fix.recordId()); // 57 is the save path, regardless of the symbolic name.
-            assertEquals(1, fix.target());
-            assertEquals(Set.of(GBC, "com.explusalpha.GbaEmu", "com.explusalpha.NesEmu",
-                "com.explusalpha.MdEmu", "com.explusalpha.Snes9xPlus"), Set.copyOf(fix.packages()));
+            for (String key : fix.keys()) {
+                // These two literal booleans contain "dir". Neither accepts a path.
+                if (!key.equals("use_rom_dir") && !key.equals("savefiles_in_content_dir"))
+                    assertFalse(key, DENY.matcher(key).find());
+                assertFalse(key, SaveSettings.SECRET.matcher(key).find());
+                assertTrue(keys.add(key));
+            }
             for (String pkg : fix.packages()) assertSame(fix, find(fix.id(), pkg));
         }
+        assertEquals(Set.of("CFGKEY_AUTOSAVE_LAUNCH_MODE", "use_rom_dir", "memcard.perGame",
+            "MemoryCards.Card1Type", "Core.SlotA", "sort_savefiles_enable",
+            "sort_savefiles_by_content_enable", "savefiles_in_content_dir"), keys);
         assertNull(find(EX.id(), "com.armsx2"));
         assertNull(find(EX.id(), GBC + "/../"));
         assertNull(find("ex.saveAppFolder", GBC));
         assertNull(find(EX.id(), null));
+    }
+
+    private static void assertDestination(Fix fix, String file, Format format, int record, int target) {
+        assertEquals(file, fix.file());
+        assertEquals(format, fix.format());
+        assertEquals(record, fix.recordId());
+        assertEquals(target, fix.target());
     }
 
     private static byte[] bytes(int... values) {
@@ -106,7 +126,7 @@ public class SettingFixesTest {
             assertEquals(APPLY, decide(apply, phase, "wrong", true));
             assertEquals(NONE, decide(apply, phase, "right", true));
             assertEquals(NONE, decide("settings.status", phase, "wrong", false));
-            for (String state : List.of("missing", "unknown")) {
+            for (String state : List.of("missing", "unknown", "shadowed")) {
                 assertEquals(NONE, decide(apply, phase, state, true));
                 assertEquals(NONE, decide(restore, phase, state, false));
             }
@@ -142,13 +162,13 @@ public class SettingFixesTest {
 
     @Test public void workerPipeRequiresExactBaseUidAndBoundedInverse() throws Exception {
         String hash = hash(bytes(2));
-        Operation op = new Operation(EX, 10136, -1, hash);
-        SavePath base = SavePath.base(GBC);
+        Operation op = new Operation(EX, GBC, 10136, -1, hash, false);
+        SavePath base = SavePath.parse(SavePath.DATA);
         assertEquals(op, Operation.decode(new SaveSession.Request(SaveSession.Op.FIX_WRITE, base, op.encode())));
         for (String arg : List.of("bad", "ex.launchNoState:0:1:" + hash, "ex.launchNoState:10136:4:" + hash,
                 "ex.launchNoState:10136:1:idle", "ex.launchNoState:10136:1:"))
             assertThrows(SecurityException.class, () ->
-                Operation.decode(new SaveSession.Request(SaveSession.Op.FIX_WRITE, base, arg)));
+                Operation.decode(new SaveSession.Request(SaveSession.Op.FIX_WRITE, base, arg + ":" + GBC + ":false")));
         assertThrows(SecurityException.class, () -> Operation.decode(
             new SaveSession.Request(SaveSession.Op.FIX_WRITE, SavePath.base("com.armsx2"), op.encode())));
         byte[] data = new byte[LIMIT];

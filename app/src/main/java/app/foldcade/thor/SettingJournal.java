@@ -22,6 +22,7 @@ final class SettingJournal {
         return first || again ? Action.APPLY : Action.NONE;
     }
 
+    private final SettingFixes.Fix fix;
     private final File folder, original, journal;
     interface Writer { void write(File file, byte[] bytes) throws Exception; }
     private final Writer writer;
@@ -34,6 +35,7 @@ final class SettingJournal {
     SettingJournal(File root, String pkg, SettingFixes.Fix fix, long install, Writer writer)
             throws IOException, JSONException {
         this.writer = writer;
+        this.fix = fix;
         File installs = new File(root, "settings-fixes/" + pkg + "/" + fix.id());
         folder = new File(installs, Long.toString(install));
         File[] siblings = installs.listFiles();
@@ -82,7 +84,7 @@ final class SettingJournal {
     boolean canRestore(String currentHash) { return phase(currentHash).equals("applied") && record.has("restoreTo"); }
 
     int inverse() throws IOException {
-        if (!(record.opt("restoreTo") instanceof Integer value) || value < ExConfig.ABSENT || value > 3)
+        if (!(record.opt("restoreTo") instanceof Integer value) || !fix.validInverse(value))
             throw new IOException("Invalid restore value");
         return value;
     }
