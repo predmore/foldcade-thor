@@ -66,4 +66,40 @@ public class LaunchIniTest {
         assertNull(PSP.parse(psp.replace("True", "xxx").getBytes(UTF_8)));
         assertNull(PSP.parse(psp.replace("General", "Wrong").getBytes(UTF_8)));
     }
+
+    @Test public void driverIsSetOnlyFromTheUntouchedDefaultAndRestoredOnlyFromFoldcadesOwn() {
+        String ours = GpuDrivers.HOKKAIDO_TURNIP.selection();
+        assertEquals("/storage/emulated/0/Android/data/dev.lichii.android/files/gpu_drivers/"
+            + "foldcade-turnip-v27.0.0-20261212.zip", ours);
+        String android = "[Android]\nenable_update_checks\\default=true\nenable_update_checks=true\n\n\n";
+        String fresh = android + "[GpuDriver]\ndriver_path\\default=true\ndriver_path=\n";
+        String set = android + "[GpuDriver]\ndriver_path\\default=false\ndriver_path=" + ours + "\n";
+        roundTrip(DRIVER, fresh, set);
+        // Without a trailing newline too, as the emulator writes its last section.
+        roundTrip(DRIVER, fresh.stripTrailing(), set.stripTrailing());
+        // The update-check fix in the same file is independent.
+        assertArrayEquals(set.replace("checks=true", "checks=false").replace("checks\\default=true", "checks\\default=false")
+            .getBytes(UTF_8), HOKKAIDO.parse(set.getBytes(UTF_8)).edit(0));
+        String player = "/storage/emulated/0/Android/data/dev.lichii.android/files/gpu_drivers/Turnip-v27.0.0-20261212.zip";
+        for (String chosen : List.of(
+                set.replace(ours, player),                                   // the player's own driver
+                set.replace(ours, ours + ".zip"),                            // a lookalike path
+                set.replace(ours, ours.toUpperCase(java.util.Locale.ROOT)),
+                fresh.replace("default=true", "default=false"),              // empty but marked as chosen
+                set.replace("default=false", "default=true"),                // ours but marked as default
+                fresh.replace("driver_path\\default=true\n", ""),          // no marker
+                fresh.replace("driver_path=\n", ""),                         // no value
+                fresh + "driver_path=\n",                                    // repeated key
+                fresh.replace("[GpuDriver]", "[Other]"),
+                android)) {
+            assertNull(chosen, DRIVER.parse(chosen.getBytes(UTF_8)));
+        }
+        // A restore never touches a driver the player picked after Foldcade set its own.
+        assertNull(DRIVER.parse(set.replace(ours, player).getBytes(UTF_8)));
+        assertTrue(DRIVER.validInverse(1));
+        assertFalse(DRIVER.validInverse(0));
+        assertTrue(DRIVER.launch());
+        assertSame(DRIVER, find(DRIVER.id(), "dev.lichii.android"));
+        assertNull(find(DRIVER.id(), "dev.eden.eden_emulator"));
+    }
 }

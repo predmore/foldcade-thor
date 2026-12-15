@@ -18,7 +18,7 @@ public class SettingFixesTest {
         Pattern.CASE_INSENSITIVE);
 
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
-        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP), ALL);
+        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP, DRIVER), ALL);
         assertDestination(FRACTAL, "files/datastore/appSettings.json", Format.JSON, 0, 0);
         assertDestination(FLYCAST, "files/emu.cfg", Format.INI, 0, 0);
         assertEquals(new java.io.File("/data/data/dev.dfd.fractal/files/datastore/appSettings.json"),
@@ -44,6 +44,8 @@ public class SettingFixesTest {
         assertNull(find(ARMS.id(), "come.nanodata.armsx2"));
         Set<String> keys = new HashSet<>();
         for (Fix fix : ALL) {
+            // The driver keys hold a path, but only empty or the plugin's own pinned file (LaunchIniTest).
+            if (fix == DRIVER) continue;
             for (String key : fix.keys()) {
                 // These two literal booleans contain "dir". Neither accepts a path.
                 if (!key.equals("use_rom_dir") && !key.equals("savefiles_in_content_dir"))

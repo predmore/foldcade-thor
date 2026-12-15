@@ -28,6 +28,12 @@ record LaunchIni(Fix fix, byte[] data, String text, List<SettingsIni.Field> fiel
             // A false default marker with true is an explicit choice. Mixed pairs are ambiguous.
             if (fix == PSP) return values[0] == null ? null :
                 new LaunchIni(fix, data, text, fields, values[0].equals("True") ? 1 : 0, insertion);
+            if (fix == DRIVER) {
+                // Never chosen (the default marker with no path), or Foldcade's own driver. Nothing else is touched.
+                if ("".equals(values[0]) && "true".equals(values[1])) return new LaunchIni(fix, data, text, fields, 1, insertion);
+                return values[0] != null && !values[0].isEmpty() && "false".equals(values[1])
+                    ? new LaunchIni(fix, data, text, fields, 0, insertion) : null;
+            }
             if (values[0] == null || !values[0].equals(values[1])) return null;
             return new LaunchIni(fix, data, text, fields, values[0].equals("true") ? 1 : 0, insertion);
         }
@@ -59,7 +65,9 @@ record LaunchIni(Fix fix, byte[] data, String text, List<SettingsIni.Field> fiel
         for (int i = fields.size() - 1; i >= 0; i--) {
             var field = fields.get(i);
             String replacement;
-            if (fix != ANALYTICS) replacement = fix == PSP ? (apply ? "False" : "True") : Boolean.toString(!apply);
+            if (fix == DRIVER) replacement = field.index() == 0 ? (apply ? GpuDrivers.HOKKAIDO_TURNIP.selection() : "")
+                : Boolean.toString(!apply);
+            else if (fix != ANALYTICS) replacement = fix == PSP ? (apply ? "False" : "True") : Boolean.toString(!apply);
             else if (!apply && (target & (field.index() == 0 ? ANSWER : ENABLE)) != 0) {
                 int start = text.lastIndexOf('\n', field.start()) + 1;
                 int end = text.indexOf('\n', field.end());
