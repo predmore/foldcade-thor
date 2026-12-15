@@ -112,6 +112,35 @@ state before retrying. Android may have completed the install.
 The debug status button uses private `files/qa.apk` and `files/qa.sha256` and
 only targets `app.foldcade.thor.qa.dummy` with signed debug Foldcade present.
 
+## Graphics drivers
+
+From 0.13.0, the `hokkaido.gpuDriver` setting fix (below) comes with one
+create-once driver write. Call `driver.install` off the UI thread with the
+driver ID as `arg` and exactly two extras:
+
+| Extra | Type | Value |
+| --- | --- | --- |
+| `sha256` | String | The pinned driver's SHA-256, 64 lowercase hex digits |
+| `driver` | ParcelFileDescriptor | Read-only regular file of exactly the pinned size |
+
+The only driver is `hokkaido.turnip`: Banners-Turnip v27.0.0-20261212
+(Mesa `8314cf0`), 2,597,027 bytes, SHA-256
+`675cf8e3ebac0110cd891f43a9c3fa888409ea94fba4c15bf027d74db32b30e0`, from
+<https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261212/Turnip-v27.0.0-20261212.zip>.
+The plugin checks size and hash on a private cache copy, never opens the zip,
+and never loads it. The root worker writes it only to
+`Android/data/dev.lichii.android/files/gpu_drivers/foldcade-turnip-v27.0.0-20261212.zip`.
+No caller path or file name is accepted. It refuses while any Hokkaido process
+runs, needs the folder Hokkaido creates on its first start (`missing`), and
+never replaces a file. If the file is already there with the pinned bytes, the
+call succeeds, even when the player's own drivers sit beside it: placing isn't
+selecting, and `hokkaido.gpuDriver` decides that. A different file under that
+name returns `busy` (`driver file differs`). The new file takes the folder's owner and group, mode 0660 as
+Android's FUSE files do, SELinux label and project ID, and appears with
+`link(2)` after a second hash check. Success returns `ok=true`.
+Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
+`no_root` and `failed`.
+
 ## Emulator settings
 
 From 0.5.0, the device authority advertises `settings` with root on Android user
@@ -132,6 +161,7 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 | `eden.updateChecksOff` | `dev.eden.eden_emulator` | 32873047 | In config/config.ini, set Android enable_update_checks and its `\default` marker to false |
 | `hokkaido.updateChecksOff` | `dev.lichii.android` | 34480510 | Same two Android flags in config/config.ini |
 | `ppsspp.updateCheckOff` | `org.ppsspp.ppsspp` | 120040000 | In PSP/SYSTEM/ppsspp.ini, set General CheckForNewVersion to False |
+| `hokkaido.gpuDriver` | `dev.lichii.android` | 34480510 | In config/config.ini, set `[GpuDriver] driver_path` from the untouched default (empty, `\default=true`) to the plugin's own driver file |
 
 From 0.12.0, launch settings require a stopped emulator even with `closeIdle`.
 Foldcade requests updater changes only for builds it installs and updates.
@@ -141,6 +171,24 @@ does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since
 it can share that `ppsspp.ini`. Dolphin usage statistics the player turned on
 without answering the prompt also return `unknown` and are never changed.
 No path from an emulator file is followed.
+
+From 0.13.0, `hokkaido.gpuDriver` reads `driver_path` as either empty or the
+exact path of the plugin's own driver. Any other path is the player's choice
+and returns `shadowed`. While it is still the default, any other entry in
+Hokkaido's `gpu_drivers` folder also returns `shadowed`, since Hokkaido writes
+the same default when a player picks System. Once `shadowed` is seen, the
+plugin remembers it for that install (package and first install time) and
+reports `shadowed` from then on instead of `wrong`, so it never applies, even
+after the player removes their driver. Clear storage doesn't reset this; a
+reinstall does. A missing `gpu_drivers` folder returns `unknown`. Apply also
+needs the pinned driver in place, with the exact bytes, and no other driver
+beside it (`busy`, `driver missing` or `driver shadowed`). When `driver_path`
+still names the plugin's file but that file is gone, status and apply return
+`removed`, with `canRestore` if the plugin applied it. Foldcade then calls
+`settings.restore`, which empties the path again only if it still holds the
+plugin's exact value, and only while Hokkaido is stopped. Restore leaves the
+driver file in Hokkaido's list. Per-game `config/custom/<title>.ini` choices
+are never read or changed.
 
 From 0.10.0, Fractal setup preserves unrelated JSON and rejects duplicate keys.
 Flycast uses its built-in home only. A custom home or VMU folder returns
@@ -157,7 +205,7 @@ All three calls take the fix ID as `arg` and the exact package as string extra
   removing the record if it was absent. If the player already changed it,
   restore leaves it alone.
 
-A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or unknown),
+A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or unknown; `hokkaido.gpuDriver` can also return removed),
 `running`, `phase` (none, kept, applied, restored or failed), `canRestore`,
 `stranded` (always false for EX) and `version` (long versionCode). Missing
 files are never created. Unknown versions below the minimum, malformed records,
@@ -423,7 +471,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.11.0 in `app/build.gradle.kts`.
+`versionName` is 0.13.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

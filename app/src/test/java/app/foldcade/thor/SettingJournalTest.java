@@ -77,6 +77,42 @@ public class SettingJournalTest {
         }
     }
 
+    @Test public void aDriverThePlayerChoseKeepsFoldcadesOffThisInstall() throws Exception {
+        java.util.function.LongFunction<SettingJournal> driver = install -> {
+            try {
+                return new SettingJournal(root.getRoot(), "dev.lichii.android", DRIVER, install, (file, bytes) -> {
+                    Files.createDirectories(file.getParentFile().toPath());
+                    Files.write(file.toPath(), bytes);
+                });
+            } catch (Exception e) { throw new AssertionError(e); }
+        };
+        Snapshot wrong = new Snapshot("wrong", new byte[]{1}, "a", "b");
+        // Never seen: the untouched default is Foldcade's to set.
+        assertSame(wrong, driver.apply(10).playerDriver(wrong));
+        assertEquals("shadowed", driver.apply(10).playerDriver(Snapshot.unavailable("shadowed")).state());
+        // Seen once, a System pick with the player's driver removed still isn't Foldcade's.
+        SettingJournal journal = driver.apply(10);
+        assertTrue(journal.playerChose());
+        assertEquals("shadowed", journal.playerDriver(wrong).state());
+        assertEquals(SettingJournal.Action.NONE, SettingJournal.decide("settings.apply", journal.phase(""),
+            journal.playerDriver(wrong).state(), true));
+        // Clear storage doesn't forget it. A new install does.
+        assertEquals("none", journal.observe(Snapshot.unavailable("missing")));
+        journal.finish("failed");
+        assertEquals("none", journal.observe(Snapshot.unavailable("missing")));
+        assertTrue(driver.apply(10).playerChose());
+        assertSame(wrong, driver.apply(20).playerDriver(wrong));
+        // Other states pass through untouched.
+        Snapshot right = new Snapshot("right", new byte[]{1}, "a", "a");
+        assertSame(right, driver.apply(20).playerDriver(right));
+        // Removed → restored → Clear storage → a fresh default: deleting Foldcade's driver was a choice too.
+        SettingJournal removed = driver.apply(30);
+        removed.rememberPlayerChoice();
+        removed.finish("restored");
+        assertEquals("none", removed.observe(Snapshot.unavailable("missing")));
+        assertEquals("shadowed", driver.apply(30).playerDriver(wrong).state());
+    }
+
     @Test public void newInstallPrunesOnlyPreviousBackupsForThisFix() throws Exception {
         open(10).prepare(EX, snapshot(2, 1), Operation.APPLY);
         File unrelated = new File(folder(10).getParentFile(), "other");

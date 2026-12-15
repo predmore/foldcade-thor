@@ -75,7 +75,7 @@ final class SettingFixes {
         boolean right(Config config) {
             return config.value() == target || SettingsIni.alternate(this, config.value());
         }
-        boolean launch() { return this == ANALYTICS || this == EDEN || this == HOKKAIDO || this == PSP; }
+        boolean launch() { return this == ANALYTICS || this == EDEN || this == HOKKAIDO || this == PSP || this == DRIVER; }
         boolean external() { return format == Format.INI || format == Format.CFG; }
         File path(String pkg) {
             if (!packages.contains(pkg)) throw new SecurityException();
@@ -111,9 +111,13 @@ final class SettingFixes {
         "files/config/config.ini", Format.INI, 32873047, CHECKS, 0, 0);
     static final Fix HOKKAIDO = new Fix("hokkaido.updateChecksOff", List.of("dev.lichii.android"),
         "files/config/config.ini", Format.INI, 34480510, CHECKS, 0, 0);
+    // The only path either key accepts is Foldcade's own pinned driver file (GpuDrivers), never a caller's.
+    static final Fix DRIVER = new Fix("hokkaido.gpuDriver", List.of(GpuDrivers.HOKKAIDO_TURNIP.pkg()),
+        "files/config/config.ini", Format.INI, GpuDrivers.HOKKAIDO_TURNIP.minVersionCode(),
+        List.of("GpuDriver.driver_path", "GpuDriver.driver_path\\default"), 0, 0);
     static final Fix PSP = new Fix("ppsspp.updateCheckOff", List.of("org.ppsspp.ppsspp"),
         "PSP/SYSTEM/ppsspp.ini", Format.INI, 120040000, List.of("General.CheckForNewVersion"), 0, 0);
-    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP);
+    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP, DRIVER);
 
     // Only the stock shared PSP tree. A copied INI does not prove which Memory Stick is active.
     static boolean stockStick(String selection) {

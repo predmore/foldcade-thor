@@ -74,6 +74,20 @@ final class DeviceController {
             throw e;
         }
     }
+    Future<Bundle> submitDriver(GpuDrivers.Install install) {
+        try {
+            return submit(() -> {
+                try (install) {
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return install.run(saves);
+                } catch (Failure e) { return error(e.code, e.getMessage()); }
+            });
+        } catch (RuntimeException e) {
+            install.close();
+            throw e;
+        }
+    }
     Bundle handle(String method, String arg, Bundle extras) {
         return handle(method, arg, extras, null);
     }

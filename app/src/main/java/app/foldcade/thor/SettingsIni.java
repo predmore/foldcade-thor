@@ -119,11 +119,18 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
                         && key.equalsIgnoreCase(name.substring(dot + 1))) index = i;
             }
             if (index < 0) continue;
+            if (fix == DRIVER && index == 0) {
+                // Empty (the system's driver) or Foldcade's own file. Any other value is the player's choice.
+                if (!key.equals("driver_path") || !raw.isEmpty() && !raw.equals(GpuDrivers.HOKKAIDO_TURNIP.selection()))
+                    return null;
+                fields.add(new Field(start + from, start + from + raw.length(), index));
+                continue;
+            }
             Matcher m = LITERAL.matcher(raw);
             if (!m.matches()) return null;
             String literal = m.group(1);
             if (fix.launch()) {
-                boolean qt = fix == EDEN || fix == HOKKAIDO;
+                boolean qt = fix == EDEN || fix == HOKKAIDO || fix == DRIVER;
                 if (!literal.equals(qt ? "true" : "True") && !literal.equals(qt ? "false" : "False")) return null;
                 if (!fix.keys().get(index).endsWith("." + key)) return null;
             } else if (fix == FLYCAST) {

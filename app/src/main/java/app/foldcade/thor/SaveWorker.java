@@ -294,6 +294,8 @@ public final class SaveWorker {
         if (op.inverse() != Operation.APPLY) return false;
         Fix fix = op.fix();
         String pkg = op.pkg();
+        // A driver the player added means they've picked drivers themselves, even when the setting reads System.
+        if (fix == DRIVER) return config.value() != fix.target() && driverFolder(GpuDrivers.forPackage(pkg)) != DriverFolder.CLEAN;
         if (!fix.external() || fix == FLYCAST || fix.launch()) return config.shadowed();
         String files = SavePath.LOWER + "/" + pkg + "/files";
         SettingsIni ini = (SettingsIni) config;
@@ -421,6 +423,19 @@ public final class SaveWorker {
                 }
                 Config config = fix.parse(data);
                 boolean apply = op.inverse() == Operation.APPLY;
+                if (fix == DRIVER) {
+                    String state;
+                    try { state = driverState(op, config, data); }
+                    catch (Exception e) {
+                        if (write) throw e;
+                        state = "unknown";
+                    }
+                    if (state != null) {
+                        if (write) throw new IllegalStateException("busy: driver " + state);
+                        return new Reply(List.of(), null, state.equals("removed")
+                            ? new Snapshot(state, data, hash(data), hash(data)) : Snapshot.unavailable(state));
+                    }
+                }
                 boolean right = config != null && fix.right(config);
                 byte[] edited = null;
                 boolean risk = false;
@@ -448,6 +463,7 @@ public final class SaveWorker {
                 }
                 if (edited == null || Arrays.equals(data, edited) || !SettingFixes.hash(data).equals(op.expected()))
                     throw new IllegalStateException("busy: settings changed");
+                if (fix == DRIVER && apply) requireSelectable(GpuDrivers.forPackage(pkg), op.uid());
                 requireStopped(pkg, op.uid());
                 publishFix(parent, previous, dest, data, edited, pkg, op);
                 Config actual = fix.parse(configBytes(dest));
@@ -499,6 +515,7 @@ public final class SaveWorker {
                     throw new IllegalStateException("busy: Flycast home changed");
                 if (op.fix() == PSP && !stockMemoryStick(op.uid()))
                     throw new IllegalStateException("busy: Memory Stick changed");
+                if (op.fix() == DRIVER && op.inverse() == Operation.APPLY) requireSelectable(GpuDrivers.forPackage(pkg), op.uid());
                 checkPrefs(op.fix(), dest);
                 unchanged(tmp, file);
                 unchanged(dest, previous);
@@ -514,11 +531,142 @@ public final class SaveWorker {
         }
     }
 
+    enum DriverFolder { CLEAN, MISSING, OTHERS }
+
+    /** CLEAN: the folder holds Foldcade's file, if anything. Never follows a link or reads another file. */
+    private static DriverFolder driverFolder(GpuDrivers.Driver driver) throws Exception {
+        try (Dir dir = Dir.walk(driver.folder())) {
+            return GpuDrivers.othersPresent(names(dir.path), driver) ? DriverFolder.OTHERS : DriverFolder.CLEAN;
+        } catch (Exception e) {
+            if (missing(e)) return DriverFolder.MISSING;
+            throw e;
+        }
+    }
+
+    /**
+     * For an apply, why Foldcade must not select its driver, or null:
+     * - "shadowed": the player has a driver of their own, picked in the setting or added to the folder.
+     * - "removed": the setting names Foldcade's file, but the file is gone.
+     * - "unknown": the folder isn't there to judge.
+     */
+    static String driverState(Operation op, Config config, byte[] data) throws Exception {
+        if (op.inverse() != Operation.APPLY) return null;
+        GpuDrivers.Driver driver = GpuDrivers.forPackage(op.pkg());
+        if (config != null && config.value() == DRIVER.target()) return driverPresent(driver) ? null : "removed";
+        if (config == null && GpuDrivers.playerSelection(new String(data, java.nio.charset.StandardCharsets.UTF_8), driver))
+            return "shadowed";
+        return switch (driverFolder(driver)) {
+            case OTHERS -> "shadowed";
+            case MISSING -> "unknown";
+            case CLEAN -> null;
+        };
+    }
+
+    /** Any entry under Foldcade's file name, whatever its bytes. */
+    private static boolean driverPresent(GpuDrivers.Driver driver) throws Exception {
+        try (Dir dir = Dir.walk(driver.folder())) {
+            return stat(dir.path + "/" + driver.file()) != null;
+        } catch (Exception e) {
+            if (missing(e)) return false;
+            throw e;
+        }
+    }
+
+    /** Selecting needs Foldcade's verified file and no driver of the player's beside it. */
+    private static void requireSelectable(GpuDrivers.Driver driver, int uid) throws Exception {
+        if (driverFolder(driver) == DriverFolder.OTHERS) throw new IllegalStateException("busy: driver shadowed");
+        if (!driverInPlace(driver, uid)) throw new IllegalStateException("busy: driver missing");
+    }
+
+    /** Foldcade's file is in place with the pinned bytes and the emulator's owner. Other files don't matter here. */
+    private static boolean driverInPlace(GpuDrivers.Driver driver, int uid) throws Exception {
+        try (Dir dir = Dir.walk(driver.folder())) {
+            String file = dir.path + "/" + driver.file();
+            StructStat entry = stat(file);
+            if (entry == null || !S_ISREG(entry.st_mode) || entry.st_uid != uid || entry.st_size != driver.size()) return false;
+            try (ParcelFileDescriptor fd = open(file, O_RDONLY)) {
+                return driver.sha256().equals(sha256(fd, driver.size()));
+            }
+        } catch (Exception e) {
+            if (missing(e)) return false;
+            throw e;
+        }
+    }
+
+    private static String sha256(ParcelFileDescriptor fd, long limit) throws Exception {
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new DigestInputStream(new FileInputStream(fd.getFileDescriptor()), hash)) {
+            transfer(in, null, limit);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : hash.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+        return hex.toString();
+    }
+
+    /**
+     * Create-once: the pinned bytes appear under their fixed name with link(2), which refuses any file
+     * already there, so a driver the player put in the folder is never replaced. The same bytes already
+     * in place count as done. Owner, group, mode, SELinux label and project ID follow the folder.
+     */
+    private Reply driver(GpuDrivers.Write write) throws Exception {
+        GpuDrivers.Driver driver = write.driver();
+        requireStopped(driver.pkg(), write.uid());
+        if (!"true".equals(SaveAttributes.command("/system/bin/getprop", "ro.fuse.bpf.is_running")))
+            throw new IllegalStateException("fuse");
+        try (Dir parent = Dir.walk(driver.folder()); Dir cache = cache()) {
+            if (Os.fstat(parent.fd.getFileDescriptor()).st_uid != write.uid()) throw new SecurityException();
+            String dest = parent.path + "/" + driver.file();
+            // First, so a publish interrupted between link and remove can't leave a second link that fails every retry.
+            for (String name : names(parent.path)) {
+                if (!GpuDrivers.temp(name)) continue;
+                if (S_ISREG(Os.lstat(parent.path + "/" + name).st_mode)) Os.remove(parent.path + "/" + name);
+            }
+            if (stat(dest) != null) {
+                if (driverInPlace(driver, write.uid())) return new Reply(List.of(), null);
+                throw new IllegalStateException("busy: driver file differs");
+            }
+            String stage = cache.path + "/" + write.stage();
+            String tmp = parent.path + "/" + GpuDrivers.TEMP_PREFIX + UUID.randomUUID() + ".tmp";
+            try (ParcelFileDescriptor source = open(stage, O_RDONLY);
+                 ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
+                SaveAttributes plan = SaveAttributes.plan(parent.fd, null, false, false);
+                plan.inheritProject(file);
+                plan.apply(file);
+                try (InputStream in = new FileInputStream(source.getFileDescriptor());
+                     FileOutputStream out = new FileOutputStream(file.getFileDescriptor())) {
+                    transfer(in, out, driver.size());
+                    Os.fsync(file.getFileDescriptor());
+                }
+                try (ParcelFileDescriptor check = open(tmp, O_RDONLY)) {
+                    if (Os.fstat(check.getFileDescriptor()).st_size != driver.size()
+                            || !driver.sha256().equals(sha256(check, driver.size())))
+                        throw new IOException("Driver verification failed");
+                }
+                requireStopped(driver.pkg(), write.uid());
+                plan.verify(file);
+                unchanged(tmp, file);
+                checkDeadline();
+                Os.link(tmp, dest);
+                Os.remove(tmp);
+                Os.fsync(parent.fd.getFileDescriptor());
+                verifyPublished(() -> {
+                    unchanged(dest, file);
+                    plan.verify(file);
+                });
+            } finally {
+                // Gone already after a link. Otherwise the next write clears it.
+                try { Os.remove(tmp); } catch (Exception ignored) { }
+            }
+        }
+        return new Reply(List.of(), null);
+    }
+
     private Reply execute(Request request) throws Exception {
         SavePath path = request.path();
         Op op = request.op();
         if (op == Op.BASES) return bases();
         if (op == Op.FIX_READ || op == Op.FIX_WRITE) return fix(request);
+        if (op == Op.DRIVER_WRITE) return driver(GpuDrivers.Write.decode(request.arg()));
         if (path.pkg().isEmpty()) throw new SecurityException("Virtual root");
         base = SavePath.base(path.pkg());
         String arg = request.arg();

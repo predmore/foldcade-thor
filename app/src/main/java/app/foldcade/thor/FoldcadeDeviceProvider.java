@@ -29,6 +29,10 @@ public final class FoldcadeDeviceProvider extends ContentProvider {
                 AppInstall install = AppInstall.prepare(getContext(), arg, extras, caller);
                 return controller.submitInstall(install).get();
             }
+            if ("driver.install".equals(method)) {
+                GpuDrivers.Install install = GpuDrivers.Install.prepare(getContext(), arg, extras, caller);
+                return controller.submitDriver(install).get();
+            }
             return controller.submit(() -> controller.handle(method, arg, extras, caller)).get();
         } catch (Failure e) { return DeviceController.error(e.code, e.getMessage()); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return DeviceController.error("internal", "Call interrupted"); }

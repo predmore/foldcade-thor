@@ -64,15 +64,36 @@ final class SettingJournal {
     }
 
     // Clear storage can remove the config without changing firstInstallTime.
-    String observe(SettingFixes.Snapshot snapshot) throws IOException {
+    String observe(SettingFixes.Snapshot snapshot) throws Exception {
         String phase = phase(snapshot.beforeHash());
         if (snapshot.state().equals("missing") && !phase.equals("none")) {
+            boolean chose = playerChose();
             Files.deleteIfExists(journal.toPath());
             discard(folder);
             record = new JSONObject();
+            if (chose) rememberPlayerChoice();
             return "none";
         }
         return phase;
+    }
+
+    /**
+     * Once the player is seen with a choice of their own, this install never gets Foldcade's again, even after
+     * they undo it: a later untouched-looking setting can't show whether they chose it. Kept through Clear storage.
+     */
+    boolean playerChose() { return record.optBoolean("playerChose"); }
+
+    void rememberPlayerChoice() throws Exception {
+        if (playerChose()) return;
+        record.put("playerChose", true);
+        writer.write(journal, record.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A driver the player picked or added, seen once, keeps Foldcade's off this install for good. */
+    SettingFixes.Snapshot playerDriver(SettingFixes.Snapshot snapshot) throws Exception {
+        if (snapshot.state().equals("shadowed")) rememberPlayerChoice();
+        else if (snapshot.state().equals("wrong") && playerChose()) return SettingFixes.Snapshot.unavailable("shadowed");
+        return snapshot;
     }
 
     private static void discard(File dir) {

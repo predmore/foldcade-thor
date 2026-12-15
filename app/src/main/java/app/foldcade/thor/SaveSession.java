@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 
 /** Owned by the device executor. Only the installed APK path ever enters a shell command. */
 final class SaveSession {
-    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE }
+    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE, DRIVER_WRITE }
     record Entry(SavePath path, boolean directory, long size, long modified) {
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(path.id()); out.writeBoolean(directory); out.writeLong(size); out.writeLong(modified);
@@ -37,6 +37,10 @@ final class SaveSession {
                 }
                 case BASES -> {
                     if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                }
+                case DRIVER_WRITE -> {
+                    if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                    GpuDrivers.Write.decode(arg);
                 }
                 case RENAME -> {
                     path.requireWritable();
