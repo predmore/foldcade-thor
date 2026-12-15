@@ -287,7 +287,7 @@ public final class SaveWorker {
         if (op.inverse() != Operation.APPLY) return false;
         Fix fix = op.fix();
         String pkg = op.pkg();
-        if (!fix.external()) return config.shadowed();
+        if (!fix.external() || fix == FLYCAST) return config.shadowed();
         String files = SavePath.LOWER + "/" + pkg + "/files";
         SettingsIni ini = (SettingsIni) config;
         if (!ini.autoOverrides()) return false;
@@ -349,6 +349,16 @@ public final class SaveWorker {
         return false;
     }
 
+    // Read only the built-in home. Never resolve or follow a path from preferences.
+    private static boolean defaultFlycastHome(int uid) {
+        try (Dir prefs = Dir.walk("/data/data/com.flycast.emulator/shared_prefs")) {
+            String file = prefs.path + "/com.flycast.emulator_preferences.xml";
+            StructStat entry = stat(file);
+            return entry != null && S_ISREG(entry.st_mode) && entry.st_uid == uid
+                && stat(file + ".bak") == null && PrefsXml.defaultFlycastHome(configBytes(file));
+        } catch (Exception invalid) { return false; }
+    }
+
     private Reply fix(Request request) throws Exception {
         SettingFixes.Operation op = SettingFixes.Operation.decode(request);
         String pkg = op.pkg();
@@ -359,6 +369,10 @@ public final class SaveWorker {
             return new Reply(List.of(), null);
         }
         // /data/data is the physical user-0 directory. /data/user/0 can be a symlink.
+        if (fix == FLYCAST && !defaultFlycastHome(op.uid())) {
+            if (write) throw new IllegalStateException("busy: Flycast home changed");
+            return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
+        }
         File target = fix.path(pkg);
         if (write && fix.external() && !"true".equals(SaveAttributes.command(
                 "/system/bin/getprop", "ro.fuse.bpf.is_running"))) throw new IllegalStateException("fuse");
@@ -451,6 +465,8 @@ public final class SaveWorker {
                 if (shadowed(op, config) || (op.inverse() == Operation.APPLY && !op.confirmed()
                         && stranded(op.fix(), config, pkg))) throw new IllegalStateException("busy: settings changed");
                 requireStopped(pkg, op.uid());
+                if (op.fix() == FLYCAST && !defaultFlycastHome(op.uid()))
+                    throw new IllegalStateException("busy: Flycast home changed");
                 checkPrefs(op.fix(), dest);
                 unchanged(tmp, file);
                 unchanged(dest, previous);

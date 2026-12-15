@@ -22,12 +22,27 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
     static final int EMPTY_MAP = -3;
     private static final Pattern VALUE = Pattern.compile("\\svalue\\s*=\\s*(['\"])(true|false)\\1");
 
-    static PrefsXml parse(Fix fix, byte[] data, String text) {
-        // Never pass a DTD to a parser, even on Android versions without SAX feature switches.
-        if (text.contains("<!DOCTYPE") || text.contains("<![CDATA[") || text.indexOf('<') < 0) return null;
-        Handler h = new Handler(fix, text);
+    static boolean defaultFlycastHome(byte[] bytes) {
+        if (bytes.length > LIMIT) return false;
         try {
-            SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(text)), h);
+            String text = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+            Handler h = validate(FLYCAST, text);
+            return ("/storage/emulated/0/Android/data/com.flycast.emulator/files").equals(h.home);
+        } catch (Exception invalid) { return false; }
+    }
+
+    private static Handler validate(Fix fix, String text) throws Exception {
+        // Never pass a DTD to a parser, even on Android versions without SAX feature switches.
+        if (text.contains("<!DOCTYPE") || text.contains("<![CDATA[") || text.indexOf('<') < 0)
+            throw new SAXException();
+        Handler h = new Handler(fix, text);
+        SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(text)), h);
+        return h;
+    }
+
+    static PrefsXml parse(Fix fix, byte[] data, String text) {
+        try {
+            Handler h = validate(fix, text);
             if (h.start < 0) {
                 if (h.emptyMap) h.start = text.indexOf("/>", h.root);
                 else h.start = h.close;
@@ -69,7 +84,8 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
         int depth, cursor, root, close, value, start = -1, end, valueStart;
         boolean emptyMap, global, set;
         final boolean[] closed = new boolean[3];
-        StringBuilder game;
+        StringBuilder game, directory;
+        String home;
         JSONObject defaults = new JSONObject();
         final List<JSONObject> overrides = new ArrayList<>();
 
@@ -125,6 +141,13 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
             if (depth != 2 || name == null || !names.add(name)) throw new SAXException();
             set = tag.equals("set");
             global = name.equals("config.global");
+            if (fix == FLYCAST) {
+                if (name.equals("home_directory")) {
+                    if (!tag.equals("string")) throw new SAXException();
+                    directory = new StringBuilder();
+                }
+                return;
+            }
             if (fix == ARMS && (global || name.startsWith("config.game."))) {
                 if (!tag.equals("string")) throw new SAXException();
                 game = new StringBuilder();
@@ -139,6 +162,7 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
         }
 
         @Override public void characters(char[] ch, int offset, int length) throws SAXException {
+            if (directory != null) directory.append(ch, offset, length);
             if (game != null) game.append(ch, offset, length);
             if (depth == 1 && !new String(ch, offset, length).trim().isEmpty()) throw new SAXException();
         }
@@ -149,6 +173,10 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
                 if (!text.startsWith("</" + tag, close)) throw new SAXException();
             }
             if (depth == 2) {
+                if (directory != null) {
+                    home = directory.toString();
+                    directory = null;
+                }
                 if (start >= 0 && end == 0) end = cursor;
                 if (game != null) {
                     try {

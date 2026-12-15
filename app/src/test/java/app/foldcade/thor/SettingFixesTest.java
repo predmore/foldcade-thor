@@ -18,7 +18,14 @@ public class SettingFixesTest {
         Pattern.CASE_INSENSITIVE);
 
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
-        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO), ALL);
+        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST), ALL);
+        assertDestination(FRACTAL, "files/datastore/appSettings.json", Format.JSON, 0, 0);
+        assertDestination(FLYCAST, "files/emu.cfg", Format.INI, 0, 0);
+        assertEquals(List.of("dev.dfd.fractal"), FRACTAL.packages());
+        assertEquals(List.of("com.flycast.emulator"), FLYCAST.packages());
+        assertEquals(List.of("emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen"), FRACTAL.keys());
+        assertEquals(List.of("config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState"),
+            FLYCAST.keys());
         assertDestination(EX, "files/config", Format.EX_CONFIG, 98, 1);
         assertDestination(MELON, "shared_prefs/<pkg>_preferences.xml", Format.PREFS_XML, 0, 0);
         assertDestination(ARMS, "shared_prefs/ARMSX2.xml", Format.PREFS_XML, 0, 0);
@@ -42,7 +49,9 @@ public class SettingFixesTest {
         }
         assertEquals(Set.of("CFGKEY_AUTOSAVE_LAUNCH_MODE", "use_rom_dir", "memcard.perGame",
             "MemoryCards.Card1Type", "Core.SlotA", "sort_savefiles_enable",
-            "sort_savefiles_by_content_enable", "savefiles_in_content_dir"), keys);
+            "sort_savefiles_by_content_enable", "savefiles_in_content_dir",
+            "emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen",
+            "config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState"), keys);
         assertNull(find(EX.id(), "com.armsx2"));
         assertNull(find(EX.id(), GBC + "/../"));
         assertNull(find("ex.saveAppFolder", GBC));

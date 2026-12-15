@@ -126,6 +126,12 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 | `dolphin.slotAFolder` | `org.dolphinemu.dolphinemu` | 43134 | GameCube Slot A → GCI folder (8) |
 | `retroarch.saveSorting` | `com.retroarch`, .aarch64 and .ra32 | 1763607214 | Sort saves by core only, outside content folders |
 | `armsx2.perGameCardOff` | `com.armsx2` and .nightly | 1891 | `ARMSX2.xml` preference `memcard.perGame=false`. Leave the generated INI alone |
+| `fractal.gamepadScreen` | `dev.dfd.fractal` | 10 | Show the GamePad on the second screen in `appSettings.json` |
+| `flycast.vmuPerGame` | `com.flycast.emulator` | 3302 | In `emu.cfg` enable Per Game VMU and turn off physical VMU storage and Auto Load State |
+
+From 0.10.0, Fractal setup preserves unrelated JSON and rejects duplicate keys.
+Flycast uses its built-in home only. A custom home or VMU folder returns
+`unknown`. A game override of any of the three flags returns `shadowed`.
 
 All three calls take the fix ID as `arg` and the exact package as string extra
 `package`. No caller-supplied paths, keys or values are accepted.
@@ -144,13 +150,14 @@ A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or un
 files are never created. Unknown versions below the minimum, malformed records,
 duplicate launch modes and unknown enum values are never edited.
 
-From 0.7.0, the five fixes after EX can switch save containers. A relevant
+All fixes except EX and Fractal can switch save containers. A relevant
 per-game override returns `shadowed` on status or apply. It blocks setup.
 Restore can still undo the global change and leaves the override alone.
 If a scan exceeds 10,000 files and directories, 1 MiB per file or 4 MiB total,
 the reply has `state=unknown` and `detail` explains which limit was reached.
 The plugin never moves saves. It reports `stranded=true` for a nonempty default DuckStation shared
-card or Dolphin Slot A raw card and waits for an explicit `again=true` tap.
+card, Dolphin Slot A raw card or Flycast shared `data/vmu_save_A1.bin` and
+waits for an explicit `again=true` tap.
 
 For automatic apply, Foldcade must also check for melonDS saves beside ROMs,
 DuckStation cards in the resolved folder, RetroArch saves in the old layout
@@ -379,7 +386,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.9.0 in `app/build.gradle.kts`.
+`versionName` is 0.10.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

@@ -9,7 +9,7 @@ import java.util.List;
 /** The complete private settings ACL. No file, key or value is supplied by Foldcade. */
 final class SettingFixes {
     static final int LIMIT = 1 << 20;
-    enum Format { EX_CONFIG, PREFS_XML, INI, CFG }
+    enum Format { EX_CONFIG, PREFS_XML, INI, CFG, JSON }
     interface Config {
         byte[] data();
         int value();
@@ -39,6 +39,7 @@ final class SettingFixes {
                 String text = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
                     .decode(java.nio.ByteBuffer.wrap(data)).toString();
                 if (text.indexOf(0) >= 0) return null;
+                if (format == Format.JSON) return FractalJson.parse(data, text);
                 return format == Format.PREFS_XML ? PrefsXml.parse(this, data, text)
                     : SettingsIni.parse(this, data, text, overrideSection);
             } catch (java.nio.charset.CharacterCodingException e) { return null; }
@@ -49,18 +50,20 @@ final class SettingFixes {
                 case EX_CONFIG -> value >= -1 && value <= 3;
                 case PREFS_XML -> value == 1 || (this == MELON && (value == -1 || value == PrefsXml.EMPTY_MAP));
                 case CFG -> value > 0 && value < 8;
-                case INI -> value > 0 && value < SettingsIni.values(this).size()
+                case JSON -> FractalJson.validInverse(value);
+                case INI -> this == FLYCAST ? value > 0 && value < 8 : value > 0 && value < SettingsIni.values(this).size()
                     && !SettingsIni.alternate(this, value);
             };
         }
 
-        boolean hostProbe() { return this != EX && this != DOLPHIN; }
+        boolean hostProbe() { return this == MELON || this == ARMS || this == DUCK || this == RETRO; }
         boolean allowed(boolean again, boolean hostChecked, boolean stranded) {
             return again || (!stranded && (!hostProbe() || hostChecked));
         }
 
         List<String> probes(Config config) {
             if (right(config)) return List.of();
+            if (this == FLYCAST) return List.of("data/vmu_save_A1.bin");
             if (this == DUCK && !config.customDirectory()) return List.of("memcards/shared_card_1.mcd");
             if (this == DOLPHIN) return List.of("GC/MemoryCardA.USA.raw", "GC/MemoryCardA.EUR.raw",
                 "GC/MemoryCardA.JAP.raw");
@@ -91,7 +94,13 @@ final class SettingFixes {
         List.of("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"),
         "files/retroarch.cfg", Format.CFG, 1763607214,
         List.of("sort_savefiles_enable", "sort_savefiles_by_content_enable", "savefiles_in_content_dir"), 0, 0);
-    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO);
+    static final Fix FRACTAL = new Fix("fractal.gamepadScreen", List.of("dev.dfd.fractal"),
+        "files/datastore/appSettings.json", Format.JSON, 10,
+        List.of("emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen"), 0, 0);
+    static final Fix FLYCAST = new Fix("flycast.vmuPerGame", List.of("com.flycast.emulator"),
+        "files/emu.cfg", Format.INI, 3302,
+        List.of("config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState"), 0, 0);
+    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST);
 
     static Fix find(String id, String pkg) {
         for (Fix fix : ALL) if (fix.id.equals(id) && pkg != null && fix.packages.contains(pkg)) return fix;
