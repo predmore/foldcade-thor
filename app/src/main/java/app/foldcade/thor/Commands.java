@@ -61,7 +61,7 @@ public final class Commands {
             return null;
         }
     }
-    static final Command PROCESSES = new Command("ps -A -o NAME");
+    static final Command PROCESSES = new Command("ps -A -o UID,NAME");
     private static String target(int user, String pkg, boolean uid) {
         if (user < 0 || !AppAccess.validName(pkg)) throw new IllegalArgumentException("Invalid app target");
         return " --user " + user + (uid ? " --uid " : " ") + pkg;

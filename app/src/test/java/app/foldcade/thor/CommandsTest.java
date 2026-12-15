@@ -52,7 +52,7 @@ public class CommandsTest {
         assertTrue(BRIGHTNESS_MODULE.toString().contains("test ! -e /data/adb/modules/thor-screenbright/remove"));
     }
     @Test public void appCommandsAreTypedAndUserScoped() {
-        assertEquals("ps -A -o NAME", PROCESSES.toString());
+        assertEquals("ps -A -o UID,NAME", PROCESSES.toString());
         assertEquals("am force-stop --user 10 a.b", forceStop(10, "a.b").toString());
         assertEquals("appops get --user 0 a.b MANAGE_EXTERNAL_STORAGE", appOpGet(0, "a.b", Grant.FILES).toString());
         assertEquals("appops set --user 0 --uid a.b MANAGE_EXTERNAL_STORAGE allow", appOpAllow(0, "a.b", Grant.FILES).toString());

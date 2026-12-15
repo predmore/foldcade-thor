@@ -143,7 +143,7 @@ id -u
 appops get --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS|MANAGE_EXTERNAL_STORAGE
 appops set --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS allow
 appops set --user <id> --uid <package> MANAGE_EXTERNAL_STORAGE allow
-ps -A -o NAME
+ps -A -o UID,NAME                     # only the package's uid in this user counts
 am force-stop --user <id> <package>
 fanctl get
 fanctl quiet|balanced|performance

@@ -158,7 +158,8 @@ final class DeviceController {
     private Bundle state(boolean refresh) throws Failure {
         boolean probing = !initialized || refresh;
         if (refresh) saves.close();
-        if (!rootProbed || refresh) probeRoot(refresh);
+        // The first state build always probes: an app call may have cached a denial from before root was granted.
+        if (probing || !rootProbed) probeRoot(refresh);
         initialized = true;
         Bundle b = emptyState();
         if (!"granted".equals(root.state())) { cached = new Bundle(b); return b; }
