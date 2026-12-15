@@ -16,6 +16,7 @@
         <package android:name="com.armsx2.nightly" />
         <package android:name="come.nanodata.armsx2" />
         <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="com.flycast.emulator" />
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="me.magnum.melonds" />

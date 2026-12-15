@@ -91,7 +91,7 @@ public class SaveRulesTest {
             assertFalse(base.writable());
             deny(pkg, "../files", "/save", "cache/a", ".foldcade-staging", "files/../../");
         }
-        assertEquals(24, packages.size());
+        assertEquals(25, packages.size());
         for (String id : List.of("primary:Android/data/", "primary:Android/dataXYZ", "primary:Android/data/dev.lichii.android",
                 "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:/", "android-data"))
             assertThrows(SecurityException.class, () -> SavePath.parse(id));
@@ -141,6 +141,26 @@ public class SaveRulesTest {
         read(pkg, WIIU + "meta/meta.xml");
         read(pkg, "settings.xml");
         deny(pkg, WIIU + "code", "mlc01/usr/save/00050000/10184d0x/user/common", "mlc01/usr/title");
+    }
+    @Test public void flycast() throws Exception {
+        String pkg = "com.flycast.emulator";
+        unit(pkg, "data/MK-51000_vmu_save_A1.bin", false);
+        unit(pkg, "data/T_1234567M_vmu_save_A1.bin", false);
+        read(pkg, "emu.cfg");
+        SavePath config = path(pkg, "emu.cfg");
+        assertTrue(config.settings());
+        String settings = "[config]\nPerGameVmu = yes\nDreamcast.VMUPath = \nUsePhysicalVmuMemory = no\n";
+        String input = settings + "[achievements]\nUserName = private\nToken = hidden\n";
+        assertEquals(settings, new String(SaveSettings.read(new ByteArrayInputStream(input.getBytes()), config)));
+        deny(pkg, "data/vmu_save_A1.bin", "data/vmu_save_B1.bin", "data/_vmu_save_A1.bin",
+            "data/MK-51000_vmu_save_A2.bin", "data/MK-51000_vmu_save_A1.BIN", "data/other.bin",
+            "MK-51000_vmu_save_A1.bin", "data/sub/MK-51000_vmu_save_A1.bin", "data/dc_flash.bin",
+            "data/12345678901_vmu_save_A1.bin", "data/é123456789_vmu_save_A1.bin");
+        for (char invalid : " /\\:*?|<>\"".toCharArray())
+            deny(pkg, "data/A" + invalid + "B_vmu_save_A1.bin");
+        SavePath card = path(pkg, "data/T_1234567M_vmu_save_A1.bin");
+        assertThrows(SecurityException.class, () -> new Request(Op.RENAME, card, "vmu_save_A1.bin"));
+        assertFalse(card.parent().creatableFolder());
     }
     @Test public void gameCube() {
         String pkg = "org.dolphinemu.dolphinemu";

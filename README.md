@@ -209,7 +209,7 @@ unchanged. RetroArch exposes only `files/retroarch.cfg` in `android-data`,
 with credential lines, streaming keys and achievement settings removed.
 These reads are limited to 1 MiB.
 
-### Android/data rules in 0.4.0
+### Android/data rules
 
 Paths start in each package's `files` folder. A writable folder includes
 its contents. Only explicit parent folders can be created on the way to it.
@@ -224,9 +224,16 @@ its contents. Only explicit parent folders can be created on the way to it.
 | ARMSX2 | `memcards/*.ps2` files and folders | Settings, create BIOS files once |
 | DuckStation | `memcards/*.mcd` | Settings, create BIOS files once |
 | Eden | Switch titles as below | Same reads as Hokkaido |
+| Flycast (0.9.0) | `data/<product number>_vmu_save_A1.bin` | Filtered `emu.cfg` |
 | PPSSPP | `PSP/SAVEDATA/<folder>` | PPSSPP INI |
 | melonDS | `saves/*.sav` | None |
 | GBA, GBC, NES, Snes9x and MD .emu | `EmuEx/*/saves/<entry>` | None |
+
+Flycast needs Per Game VMU A1 enabled, physical VMU storage off, Auto Load
+State off (a loaded state rewrites the card from memory) and the default VMU
+folder (with a custom one, Flycast ignores the copy in `data/`). Use Flycast’s sanitized Dreamcast product number (up to
+10 bytes). Shared cards stay hidden. Unload the game to close the card before
+restoring. New cards in a 2750 folder use 0640.
 
 Outside save units, drivers, caches, libraries, cheats, patches, mods, shaders, textures,
 resources, databases, private preferences and log contents stay hidden.
@@ -372,7 +379,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.8.0 in `app/build.gradle.kts`.
+`versionName` is 0.9.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

@@ -76,6 +76,9 @@ final class SaveRules {
         new Rule(of("com.github.stenzek.duckstation"), "files", of(), of("settings.ini", "gamesettings/*.ini"),
             of(), of(new Unit("memcards/*.mcd", Kind.FILE)), of("memcards", "bios"), of("bios/*"), of(),
             of("com.github.stenzek.duckstation.EmulationActivity"), DEFAULT),
+        // NativeGLActivity also hosts the menu. Only a held VMU identifies a live game.
+        new Rule(of("com.flycast.emulator"), "files", of(), of("emu.cfg"), of(),
+            of(new Unit("data/{vmuA1}", Kind.FILE)), of(), of(), of(), of(), DEFAULT),
         new Rule(PSP, "files", of(), of("PSP/SYSTEM/ppsspp.ini"),
             of(), of(new Unit("PSP/SAVEDATA/*", Kind.DIRECTORY)), of("PSP", "PSP/SAVEDATA"), of(), of(), of(), DEFAULT),
         new Rule(MELON, "files", of(), of(), of(),
