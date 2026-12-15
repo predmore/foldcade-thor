@@ -5,6 +5,7 @@ import static app.foldcade.thor.HokkaidoFirmware.*;
 import static org.junit.Assert.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.zip.*;
 import org.junit.Rule;
 import org.junit.Test;
@@ -26,7 +27,7 @@ public class HokkaidoFirmwareTest {
         byte[] sample = "a_b = 0F\r\n\nx=ff\n".getBytes(StandardCharsets.US_ASCII);
         assertArrayEquals(sample, keys(new ByteArrayInputStream(sample)));
         for (String bad : new String[]{"", "  ", "name", "=aa", "x=zz", "x=ff\nno", "x=00\0", "x=" + "a".repeat(KEYS.limit)})
-            assertThrows(IOException.class, () -> keys(new ByteArrayInputStream(bad.getBytes(StandardCharsets.US_ASCII))));
+            assertThrows(InvalidFormat.class, () -> keys(new ByteArrayInputStream(bad.getBytes(StandardCharsets.US_ASCII))));
     }
 
     private int count(String... names) throws Exception {
@@ -43,11 +44,43 @@ public class HokkaidoFirmwareTest {
 
     @Test public void wholeArchiveMustBeFlatUniqueAndNonempty() throws Exception {
         assertEquals(2, count("one.nca", "two.cnmt.nca"));
-        assertThrows(IOException.class, () -> count());
-        for (String bad : new String[]{"../x.nca", "dir/", "dir/x.nca", "d\\x.nca", "/x.nca", "x.txt", "ONE.nca"})
-            assertThrows(IOException.class, () -> count("one.nca", bad));
-        assertThrows(IOException.class, () -> copy(new ByteArrayInputStream(new byte[2]), new ByteArrayOutputStream(), 1, 0));
-        assertThrows(IOException.class, () -> copy(new ByteArrayInputStream(new byte[1]), new ByteArrayOutputStream(), 1, 0));
+        assertThrows(InvalidFormat.class, () -> count());
+        for (String bad : new String[]{"../x.nca", "dir/", "__MACOSX/", "dir/x.nca", "d\\x.nca", "/x.nca", "x.txt", "ONE.nca"})
+            assertThrows(InvalidFormat.class, () -> count("one.nca", bad));
+        assertThrows(InvalidFormat.class, () -> copy(new ByteArrayInputStream(new byte[2]), new ByteArrayOutputStream(), 1, 0));
+        assertThrows(InvalidFormat.class, () -> copy(new ByteArrayInputStream(new byte[1]), new ByteArrayOutputStream(), 1, 0));
+    }
+
+    @Test public void onlyFormatRefusalsArePermanent() throws Exception {
+        assertEquals("bad_request", errorCode(new IllegalStateException(INVALID)));
+        assertEquals("busy", errorCode(new IllegalStateException("busy: emulator running")));
+        assertEquals("unavailable", errorCode(new IllegalStateException("fuse")));
+        assertEquals("unavailable", errorCode(new IOException(INVALID)));
+        assertThrows(EOFException.class, () -> keys(new InputStream() {
+            @Override public int read() throws IOException { throw new EOFException(); }
+        }));
+    }
+
+    @Test public void cleanupOnlyMatchesExactStageNamesAndRemovesRegularFiles() throws Exception {
+        String name = ".foldcade-" + java.util.UUID.randomUUID();
+        assertTrue(temp(name));
+        for (String other : new String[]{".foldcade-", ".foldcade-user", name + ".tmp", "x" + name,
+                name.replace('-', '_'), name.substring(0, name.length() - 1), "prod.keys", "registered"})
+            assertFalse(temp(other));
+        var published = tmp.newFile("prod.keys").toPath();
+        var stage = Files.createLink(published.resolveSibling(name), published);
+        removeRegular(stage);
+        assertFalse(Files.exists(stage));
+        assertTrue(Files.exists(published));
+        var folder = tmp.newFolder(name).toPath();
+        var file = Files.createFile(folder.resolve("one.nca"));
+        var link = Files.createSymbolicLink(folder.resolve("link"), published);
+        removeRegular(file);
+        removeRegular(link);
+        removeRegular(folder);
+        assertFalse(Files.exists(file));
+        assertTrue(Files.isSymbolicLink(link));
+        assertTrue(Files.isDirectory(folder));
     }
 
     @Test public void privateRequestCannotNameOtherFiles() {

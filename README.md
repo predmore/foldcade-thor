@@ -145,7 +145,9 @@ Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
 
 From 0.15.0, `firmware.hokkaido` is available with root and Hokkaido installed.
 The authenticated host calls `firmware.status` with `KEYS` or `FIRMWARE` as
-the argument. Only `ok=true` and `needed=true` invite a download.
+the argument. Only `ok=true` and `needed=true` invite a download. Until Hokkaido
+creates its files directory on first start, status returns `needed=false`.
+A refused format returns `bad_request`. The host can retry `busy` or `unavailable`.
 `firmware.install` takes the same argument and a single read-only regular
 file descriptor in `file`. The host checks the installer, signer, RomM
 file size and available checksum. The plugin checks the staged copy.

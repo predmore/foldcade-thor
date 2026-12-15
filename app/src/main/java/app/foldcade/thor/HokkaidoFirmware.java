@@ -8,6 +8,9 @@ import android.system.Os;
 import android.system.OsConstants;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.zip.*;
@@ -31,23 +34,43 @@ enum HokkaidoFirmware {
         return this == KEYS ? Arrays.stream(entries).noneMatch(name::equalsIgnoreCase) : entries.length == 0;
     }
 
+    private static final Pattern TEMP =
+        Pattern.compile("\\.foldcade-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}");
+
+    static boolean temp(String name) { return TEMP.matcher(name).matches(); }
+
+    static void removeRegular(Path file) throws IOException {
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(file);
+    }
+
+    static final String INVALID = "Invalid Hokkaido file format";
+    static final class InvalidFormat extends IOException {}
+
+    static String errorCode(Exception e) {
+        if (e instanceof IllegalStateException) {
+            if (INVALID.equals(e.getMessage())) return "bad_request";
+            if (String.valueOf(e.getMessage()).startsWith("busy:")) return "busy";
+        }
+        return "unavailable";
+    }
+
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_]+[ \\t]*=[ \\t]*[0-9a-fA-F]+");
     static byte[] keys(InputStream in) throws IOException {
         byte[] bytes = in.readNBytes(KEYS.limit + 1);
-        if (bytes.length > KEYS.limit) throw new IOException();
+        if (bytes.length > KEYS.limit) throw new InvalidFormat();
         boolean found = false;
         for (String line : new String(bytes, StandardCharsets.US_ASCII).split("\\r?\\n")) {
             String text = line.strip();
             if (text.isEmpty()) continue;
-            if (!KEY.matcher(text).matches()) throw new IOException();
+            if (!KEY.matcher(text).matches()) throw new InvalidFormat();
             found = true;
         }
-        if (!found) throw new IOException();
+        if (!found) throw new InvalidFormat();
         return bytes;
     }
 
     static List<ZipEntry> entries(ZipFile zip) throws IOException {
-        if (zip.size() == 0 || zip.size() > 1024) throw new IOException();
+        if (zip.size() == 0 || zip.size() > 1024) throw new InvalidFormat();
         List<ZipEntry> result = new ArrayList<>();
         Set<String> names = new HashSet<>();
         long left = FIRMWARE.limit;
@@ -57,7 +80,7 @@ enum HokkaidoFirmware {
             String name = entry.getName();
             if (!name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,249}\\.nca")
                     || !names.add(name.toLowerCase(Locale.ROOT)) || entry.getSize() <= 0 || entry.getSize() > left)
-                throw new IOException();
+                throw new InvalidFormat();
             left -= entry.getSize();
             result.add(entry);
         }
@@ -68,11 +91,11 @@ enum HokkaidoFirmware {
         CRC32 check = new CRC32();
         byte[] bytes = new byte[65536];
         for (int n; (n = in.read(bytes)) != -1;) {
-            if ((size -= n) < 0) throw new IOException();
+            if ((size -= n) < 0) throw new InvalidFormat();
             if (crc >= 0) check.update(bytes, 0, n);
             out.write(bytes, 0, n);
         }
-        if (size != 0 || crc >= 0 && crc != check.getValue()) throw new IOException();
+        if (size != 0 || crc >= 0 && crc != check.getValue()) throw new InvalidFormat();
     }
 
     record Request(HokkaidoFirmware item, int uid, String stage) {
@@ -113,7 +136,7 @@ enum HokkaidoFirmware {
             result.putBoolean("needed", reply.needed());
             return result;
         } catch (Exception e) {
-            throw new Failure("unavailable", "Cannot prepare Hokkaido");
+            throw new Failure(errorCode(e), "Cannot prepare Hokkaido");
         } finally {
             if (stage != null) stage.delete();
         }

@@ -667,6 +667,35 @@ public final class SaveWorker {
         String root = SavePath.LOWER + "/" + HokkaidoFirmware.PKG + "/files";
         try (Dir files = Dir.walk(root)) {
             return firmwareAt(files, request, request.item().parent);
+        } catch (HokkaidoFirmware.InvalidFormat | java.util.zip.ZipException e) {
+            throw new IllegalStateException(HokkaidoFirmware.INVALID, e);
+        } catch (ErrnoException e) {
+            // Hokkaido creates its own files directory on first start. Probe again next launch.
+            if (request.stage().isEmpty() && missing(e)) return new Reply(List.of(), null);
+            throw e;
+        }
+    }
+
+    private void clearFirmwareTemps(Dir parent, HokkaidoFirmware item) throws Exception {
+        for (String name : names(parent.path)) {
+            if (!HokkaidoFirmware.temp(name)) continue;
+            checkDeadline();
+            String path = parent.path + "/" + name;
+            if (item == HokkaidoFirmware.KEYS) {
+                // A kill after link() can leave this extra name even when prod.keys is present.
+                HokkaidoFirmware.removeRegular(new File(path).toPath());
+            } else if (S_ISDIR(Os.lstat(path).st_mode)) {
+                try (Dir dir = new Dir(path)) {
+                    for (String child : names(dir.path)) {
+                        checkDeadline();
+                        HokkaidoFirmware.removeRegular(new File(dir.path, child).toPath());
+                    }
+                    if (names(dir.path).length == 0) {
+                        unchanged(path, dir.fd);
+                        Os.remove(path);
+                    }
+                }
+            }
         }
     }
 
@@ -691,6 +720,7 @@ public final class SaveWorker {
             }
         }
         HokkaidoFirmware item = request.item();
+        clearFirmwareTemps(parent, item);
         String dest = parent.path + "/" + item.name;
         boolean needed;
         if (item == HokkaidoFirmware.KEYS) needed = item.needed(names(parent.path));
