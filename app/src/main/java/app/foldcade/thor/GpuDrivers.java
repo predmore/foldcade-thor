@@ -38,6 +38,11 @@ final class GpuDrivers {
         "675cf8e3ebac0110cd891f43a9c3fa888409ea94fba4c15bf027d74db32b30e0", 34480510);
     static final List<Driver> ALL = List.of(HOKKAIDO_TURNIP);
     static final String TEMP_PREFIX = ".foldcade-driver-";
+    private static final java.util.regex.Pattern TEMP =
+        java.util.regex.Pattern.compile("\\.foldcade-driver-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\\.tmp");
+
+    /** Exactly the names the root worker gives its unpublished copies, and nothing else. */
+    static boolean temp(String name) { return TEMP.matcher(name).matches(); }
 
     static Driver find(String id) {
         for (Driver driver : ALL) if (driver.id.equals(id)) return driver;
@@ -60,8 +65,30 @@ final class GpuDrivers {
     /** Any entry besides Foldcade's own file and its temporary files is a driver the player added. */
     static boolean othersPresent(String[] names, Driver driver) {
         for (String name : names) {
-            if (name.equals(driver.file) || name.startsWith(TEMP_PREFIX)) continue;
+            if (name.equals(driver.file) || temp(name)) continue;
             return true;
+        }
+        return false;
+    }
+
+    /**
+     * True when `[GpuDriver] driver_path` names a driver other than Foldcade's own: one the player picked.
+     * Only a hint that the player chose; edits go through the strict parser, which refuses such a file.
+     */
+    static boolean playerSelection(String text, Driver driver) {
+        String section = "";
+        for (String line : text.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("[")) {
+                int close = trimmed.indexOf(']');
+                section = close < 0 ? "" : trimmed.substring(1, close).trim();
+                continue;
+            }
+            int equals = trimmed.indexOf('=');
+            if (equals < 1 || !section.equalsIgnoreCase("GpuDriver")
+                    || !trimmed.substring(0, equals).trim().equalsIgnoreCase("driver_path")) continue;
+            String value = trimmed.substring(equals + 1).trim();
+            if (!value.isEmpty() && !value.equals(driver.selection())) return true;
         }
         return false;
     }

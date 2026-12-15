@@ -83,6 +83,7 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
             Snapshot snapshot = info.getLongVersionCode() < fix.minVersionCode() ? Snapshot.unavailable("unknown")
                 : worker(saves, FIX_READ, inverse, "");
             String prior = journal.observe(snapshot);
+            if (fix == DRIVER && !restore) snapshot = journal.playerDriver(snapshot);
             SettingJournal.Action action = decide(prior, snapshot);
             switch (action) {
                 case KEEP -> journal.finish("kept");

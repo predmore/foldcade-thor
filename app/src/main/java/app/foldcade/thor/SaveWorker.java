@@ -423,6 +423,19 @@ public final class SaveWorker {
                 }
                 Config config = fix.parse(data);
                 boolean apply = op.inverse() == Operation.APPLY;
+                if (fix == DRIVER) {
+                    String state;
+                    try { state = driverState(op, config, data); }
+                    catch (Exception e) {
+                        if (write) throw e;
+                        state = "unknown";
+                    }
+                    if (state != null) {
+                        if (write) throw new IllegalStateException("busy: driver " + state);
+                        return new Reply(List.of(), null, state.equals("removed")
+                            ? new Snapshot(state, data, hash(data), hash(data)) : Snapshot.unavailable(state));
+                    }
+                }
                 boolean right = config != null && fix.right(config);
                 byte[] edited = null;
                 boolean risk = false;
@@ -450,8 +463,7 @@ public final class SaveWorker {
                 }
                 if (edited == null || Arrays.equals(data, edited) || !SettingFixes.hash(data).equals(op.expected()))
                     throw new IllegalStateException("busy: settings changed");
-                if (fix == DRIVER && apply && !driverReady(GpuDrivers.forPackage(pkg), op.uid()))
-                    throw new IllegalStateException("busy: driver missing");
+                if (fix == DRIVER && apply) requireSelectable(GpuDrivers.forPackage(pkg), op.uid());
                 requireStopped(pkg, op.uid());
                 publishFix(parent, previous, dest, data, edited, pkg, op);
                 Config actual = fix.parse(configBytes(dest));
@@ -503,8 +515,7 @@ public final class SaveWorker {
                     throw new IllegalStateException("busy: Flycast home changed");
                 if (op.fix() == PSP && !stockMemoryStick(op.uid()))
                     throw new IllegalStateException("busy: Memory Stick changed");
-                if (op.fix() == DRIVER && op.inverse() == Operation.APPLY && !driverReady(GpuDrivers.forPackage(pkg), op.uid()))
-                    throw new IllegalStateException("busy: driver missing");
+                if (op.fix() == DRIVER && op.inverse() == Operation.APPLY) requireSelectable(GpuDrivers.forPackage(pkg), op.uid());
                 checkPrefs(op.fix(), dest);
                 unchanged(tmp, file);
                 unchanged(dest, previous);
@@ -532,13 +543,47 @@ public final class SaveWorker {
         }
     }
 
-    /** Foldcade's file is in place with the pinned bytes, and no driver of the player's sits beside it. */
-    private static boolean driverReady(GpuDrivers.Driver driver, int uid) throws Exception {
+    /**
+     * For an apply, why Foldcade must not select its driver, or null:
+     * - "shadowed": the player has a driver of their own, picked in the setting or added to the folder.
+     * - "removed": the setting names Foldcade's file, but the file is gone.
+     * - "unknown": the folder isn't there to judge.
+     */
+    static String driverState(Operation op, Config config, byte[] data) throws Exception {
+        if (op.inverse() != Operation.APPLY) return null;
+        GpuDrivers.Driver driver = GpuDrivers.forPackage(op.pkg());
+        if (config != null && config.value() == DRIVER.target()) return driverPresent(driver) ? null : "removed";
+        if (config == null && GpuDrivers.playerSelection(new String(data, java.nio.charset.StandardCharsets.UTF_8), driver))
+            return "shadowed";
+        return switch (driverFolder(driver)) {
+            case OTHERS -> "shadowed";
+            case MISSING -> "unknown";
+            case CLEAN -> null;
+        };
+    }
+
+    /** Any entry under Foldcade's file name, whatever its bytes. */
+    private static boolean driverPresent(GpuDrivers.Driver driver) throws Exception {
         try (Dir dir = Dir.walk(driver.folder())) {
-            if (GpuDrivers.othersPresent(names(dir.path), driver)) return false;
+            return stat(dir.path + "/" + driver.file()) != null;
+        } catch (Exception e) {
+            if (missing(e)) return false;
+            throw e;
+        }
+    }
+
+    /** Selecting needs Foldcade's verified file and no driver of the player's beside it. */
+    private static void requireSelectable(GpuDrivers.Driver driver, int uid) throws Exception {
+        if (driverFolder(driver) == DriverFolder.OTHERS) throw new IllegalStateException("busy: driver shadowed");
+        if (!driverInPlace(driver, uid)) throw new IllegalStateException("busy: driver missing");
+    }
+
+    /** Foldcade's file is in place with the pinned bytes and the emulator's owner. Other files don't matter here. */
+    private static boolean driverInPlace(GpuDrivers.Driver driver, int uid) throws Exception {
+        try (Dir dir = Dir.walk(driver.folder())) {
             String file = dir.path + "/" + driver.file();
             StructStat entry = stat(file);
-            if (entry == null || entry.st_uid != uid || entry.st_size != driver.size()) return false;
+            if (entry == null || !S_ISREG(entry.st_mode) || entry.st_uid != uid || entry.st_size != driver.size()) return false;
             try (ParcelFileDescriptor fd = open(file, O_RDONLY)) {
                 return driver.sha256().equals(sha256(fd, driver.size()));
             }
@@ -572,13 +617,13 @@ public final class SaveWorker {
             if (Os.fstat(parent.fd.getFileDescriptor()).st_uid != write.uid()) throw new SecurityException();
             String dest = parent.path + "/" + driver.file();
             if (stat(dest) != null) {
-                if (driverReady(driver, write.uid())) return new Reply(List.of(), null);
+                if (driverInPlace(driver, write.uid())) return new Reply(List.of(), null);
                 throw new IllegalStateException("busy: driver file differs");
             }
             String stage = cache.path + "/" + write.stage();
             String tmp = parent.path + "/" + GpuDrivers.TEMP_PREFIX + UUID.randomUUID() + ".tmp";
             for (String name : names(parent.path)) {
-                if (!name.matches("\\.foldcade-driver-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\\.tmp")) continue;
+                if (!GpuDrivers.temp(name)) continue;
                 if (S_ISREG(Os.lstat(parent.path + "/" + name).st_mode)) Os.remove(parent.path + "/" + name);
             }
             try (ParcelFileDescriptor source = open(stage, O_RDONLY);

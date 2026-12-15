@@ -132,8 +132,10 @@ and never loads it. The root worker writes it only to
 `Android/data/dev.lichii.android/files/gpu_drivers/foldcade-turnip-v27.0.0-20261212.zip`.
 No caller path or file name is accepted. It refuses while any Hokkaido process
 runs, needs the folder Hokkaido creates on its first start (`missing`), and
-never replaces a file: the same bytes already there succeed, anything else
-returns `busy`. The new file takes the folder's owner and group, mode 0660 as
+never replaces a file. If the file is already there with the pinned bytes, the
+call succeeds, even when the player's own drivers sit beside it: placing isn't
+selecting, and `hokkaido.gpuDriver` decides that. A different file under that
+name returns `busy` (`driver file differs`). The new file takes the folder's owner and group, mode 0660 as
 Android's FUSE files do, SELinux label and project ID, and appears with
 `link(2)` after a second hash check. Success returns `ok=true`.
 Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
@@ -172,10 +174,19 @@ No path from an emulator file is followed.
 
 From 0.13.0, `hokkaido.gpuDriver` reads `driver_path` as either empty or the
 exact path of the plugin's own driver. Any other path is the player's choice
-and returns `unknown`. While it is still the default, any other entry in
-Hokkaido's `gpu_drivers` folder returns `shadowed`, since Hokkaido writes the
-same default when a player picks System. Apply also needs the pinned driver
-in place, with the exact bytes. Restore empties the path again and leaves the
+and returns `shadowed`. While it is still the default, any other entry in
+Hokkaido's `gpu_drivers` folder also returns `shadowed`, since Hokkaido writes
+the same default when a player picks System. Once `shadowed` is seen, the
+plugin remembers it for that install (package and first install time) and
+reports `shadowed` from then on instead of `wrong`, so it never applies, even
+after the player removes their driver. Clear storage doesn't reset this; a
+reinstall does. A missing `gpu_drivers` folder returns `unknown`. Apply also
+needs the pinned driver in place, with the exact bytes, and no other driver
+beside it (`busy`, `driver missing` or `driver shadowed`). When `driver_path`
+still names the plugin's file but that file is gone, status and apply return
+`removed`, with `canRestore` if the plugin applied it. Foldcade then calls
+`settings.restore`, which empties the path again only if it still holds the
+plugin's exact value, and only while Hokkaido is stopped. Restore leaves the
 driver file in Hokkaido's list. Per-game `config/custom/<title>.ini` choices
 are never read or changed.
 
@@ -194,7 +205,7 @@ All three calls take the fix ID as `arg` and the exact package as string extra
   removing the record if it was absent. If the player already changed it,
   restore leaves it alone.
 
-A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or unknown),
+A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or unknown; `hokkaido.gpuDriver` can also return removed),
 `running`, `phase` (none, kept, applied, restored or failed), `canRestore`,
 `stranded` (always false for EX) and `version` (long versionCode). Missing
 files are never created. Unknown versions below the minimum, malformed records,

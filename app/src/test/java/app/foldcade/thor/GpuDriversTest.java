@@ -36,7 +36,15 @@ public class GpuDriversTest {
     @Test public void anyOtherEntryInTheFolderIsThePlayers() {
         String ours = HOKKAIDO_TURNIP.file();
         assertFalse(othersPresent(new String[0], HOKKAIDO_TURNIP));
-        assertFalse(othersPresent(new String[]{ours, TEMP_PREFIX + "x.tmp"}, HOKKAIDO_TURNIP));
+        String temp = TEMP_PREFIX + java.util.UUID.randomUUID() + ".tmp";
+        assertTrue(temp(temp));
+        assertFalse(othersPresent(new String[]{ours, temp}, HOKKAIDO_TURNIP));
+        // Only the worker's exact temp names are skipped, the same ones it cleans up.
+        for (String name : new String[]{TEMP_PREFIX + "x.tmp", TEMP_PREFIX + "x.zip", temp + ".zip", TEMP_PREFIX
+                + java.util.UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT) + ".tmp"}) {
+            assertFalse(name, temp(name));
+            assertTrue(name, othersPresent(new String[]{ours, name}, HOKKAIDO_TURNIP));
+        }
         assertTrue(othersPresent(new String[]{ours, "Turnip-v27.0.0-20261212.zip"}, HOKKAIDO_TURNIP));
         assertTrue(othersPresent(new String[]{"driver.adpkg"}, HOKKAIDO_TURNIP));
         assertTrue(othersPresent(new String[]{".hidden"}, HOKKAIDO_TURNIP));
@@ -52,5 +60,21 @@ public class GpuDriversTest {
         }
         assertThrows(SecurityException.class, () -> new SaveSession.Request(SaveSession.Op.DRIVER_WRITE,
             SavePath.parse(SavePath.DATA), "hokkaido.turnip:10214:/data/x"));
+    }
+
+    @Test public void aPathInTheSettingOtherThanFoldcadesIsThePlayersPick() {
+        String ours = HOKKAIDO_TURNIP.selection();
+        String[] players = {
+            "[GpuDriver]\ndriver_path=/storage/emulated/0/Android/data/dev.lichii.android/files/gpu_drivers/Turnip.zip\ndriver_path\\default=false\n",
+            "[Core]\nx=1\n[gpudriver]\r\n  DRIVER_PATH = mine.zip \r\n",
+        };
+        for (String text : players) assertTrue(text, playerSelection(text, HOKKAIDO_TURNIP));
+        String[] notPlayers = {
+            "[GpuDriver]\ndriver_path=\ndriver_path\\default=true\n",
+            "[GpuDriver]\ndriver_path=" + ours + "\ndriver_path\\default=false\n",
+            "[Other]\ndriver_path=mine.zip\n",
+            "",
+        };
+        for (String text : notPlayers) assertFalse(text, playerSelection(text, HOKKAIDO_TURNIP));
     }
 }
