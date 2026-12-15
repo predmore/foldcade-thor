@@ -67,10 +67,10 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
             SettingJournal journal = new SettingJournal(storage, app.pkg(), fix, info.firstInstallTime);
             boolean running = app.apply(root);
             boolean restore = method.equals("settings.restore") && journal.canRestore("");
-            int inverse = restore ? journal.inverse(fix) : Operation.APPLY;
+            int inverse = restore ? journal.inverse() : Operation.APPLY;
             Snapshot snapshot = info.getLongVersionCode() < fix.minVersionCode() ? Snapshot.unavailable("unknown")
                 : worker(saves, FIX_READ, inverse, "");
-            String prior = journal.phase(snapshot.beforeHash());
+            String prior = journal.observe(snapshot);
             SettingJournal.Action action = SettingJournal.decide(method, prior, snapshot.state(), again);
             switch (action) {
                 case KEEP -> journal.finish("kept");
@@ -79,14 +79,14 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
                     if (debugCheck && !app.pkg().equals("com.explusalpha.GbcEmu"))
                         throw new Failure("failed", "Debug check only edits GBC.emu");
                     if (action == SettingJournal.Action.RESTORE && !restore)
-                        throw new Failure("failed", "Original settings unavailable");
+                        throw new Failure("failed", "Restore value unavailable");
                     if (running) {
                         if (!closeIdle) throw new Failure("busy", "Emulator is running");
                         AppAccess stop = AppAccess.validate(context, "app.stop", app.pkg(), null, caller);
                         worker(saves, FIX_READ, inverse, "idle");
                         running = stop.apply(root);
                         snapshot = worker(saves, FIX_READ, inverse, "");
-                        if (SettingJournal.decide(method, prior, snapshot.state(), again) != action)
+                        if (SettingJournal.decide(method, journal.observe(snapshot), snapshot.state(), again) != action)
                             throw new Failure("busy", "Settings changed while closing");
                     }
                     PackageInfo current = context.getPackageManager().getPackageInfo(app.pkg(), 0);

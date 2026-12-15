@@ -23,9 +23,24 @@ final class SettingJournal {
     }
 
     private final File folder, original, journal;
-    private final JSONObject record;
+    interface Writer { void write(File file, byte[] bytes) throws Exception; }
+    private final Writer writer;
+    private JSONObject record;
+    private Object priorRestoreTo;
     SettingJournal(File root, String pkg, SettingFixes.Fix fix, long install) throws IOException, JSONException {
-        folder = new File(root, "settings-fixes/" + pkg + "/" + fix.id() + "/" + install);
+        this(root, pkg, fix, install, SettingJournal::write);
+    }
+
+    SettingJournal(File root, String pkg, SettingFixes.Fix fix, long install, Writer writer)
+            throws IOException, JSONException {
+        this.writer = writer;
+        File installs = new File(root, "settings-fixes/" + pkg + "/" + fix.id());
+        folder = new File(installs, Long.toString(install));
+        File[] siblings = installs.listFiles();
+        if (siblings != null) for (File sibling : siblings) {
+            if (sibling.getName().matches("[0-9]{1,18}") && Long.parseLong(sibling.getName()) < install)
+                discard(sibling);
+        }
         original = new File(folder, "original");
         journal = new File(folder, "journal.json");
         record = journal.exists()
@@ -46,18 +61,35 @@ final class SettingJournal {
             record.optString("afterHash"), currentHash);
     }
 
-    boolean canRestore(String currentHash) { return phase(currentHash).equals("applied") && original.isFile(); }
+    // Clear storage can remove the config without changing firstInstallTime.
+    String observe(SettingFixes.Snapshot snapshot) throws IOException {
+        String phase = phase(snapshot.beforeHash());
+        if (snapshot.state().equals("missing") && !phase.equals("none")) {
+            Files.deleteIfExists(journal.toPath());
+            discard(folder);
+            record = new JSONObject();
+            return "none";
+        }
+        return phase;
+    }
 
-    int inverse(SettingFixes.Fix fix) throws Exception {
-        byte[] first = Files.readAllBytes(original.toPath());
-        ExConfig config = fix.parse(first);
-        if (config == null || !SettingFixes.hash(first).equals(record.getString("originalHash")))
-            throw new IOException("Invalid settings backup");
-        return config.value();
+    private static void discard(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File file : files) file.delete();
+        dir.delete();
+    }
+
+    boolean canRestore(String currentHash) { return phase(currentHash).equals("applied") && record.has("restoreTo"); }
+
+    int inverse() throws IOException {
+        if (!(record.opt("restoreTo") instanceof Integer value) || value < ExConfig.ABSENT || value > 3)
+            throw new IOException("Invalid restore value");
+        return value;
     }
 
     void rejected(String prior, boolean hadOriginal) throws Exception {
         // A rejected first attempt must not become the original for a later successful apply.
+        record.put("restoreTo", priorRestoreTo);
         if (!hadOriginal) record.remove("originalHash");
         finish(prior.equals("none") ? "failed" : prior);
     }
@@ -66,15 +98,18 @@ final class SettingJournal {
 
     void prepare(SettingFixes.Fix fix, SettingFixes.Snapshot snapshot, int inverse) throws Exception {
         if (!hasOriginal()) {
-            write(original, snapshot.bytes());
+            writer.write(original, snapshot.bytes());
             record.put("originalHash", snapshot.beforeHash());
         } else if (inverse == SettingFixes.Operation.APPLY) {
             int slot = record.optInt("slot", 0);
-            write(new File(folder, "again-" + slot), snapshot.bytes());
+            writer.write(new File(folder, "again-" + slot), snapshot.bytes());
             record.put("slot", (slot + 1) % 3);
         }
         record.put("restoring", inverse != SettingFixes.Operation.APPLY);
-        record.put("before", fix.parse(snapshot.bytes()).value());
+        int before = fix.parse(snapshot.bytes()).value();
+        priorRestoreTo = record.opt("restoreTo");
+        if (inverse == SettingFixes.Operation.APPLY) record.put("restoreTo", before);
+        record.put("before", before);
         record.put("after", inverse == SettingFixes.Operation.APPLY ? fix.target() : inverse);
         record.put("beforeHash", snapshot.beforeHash());
         record.put("afterHash", snapshot.afterHash());
@@ -83,7 +118,7 @@ final class SettingJournal {
 
     void finish(String phase) throws Exception {
         record.put("phase", phase);
-        write(journal, record.toString().getBytes(StandardCharsets.UTF_8));
+        writer.write(journal, record.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static void write(File file, byte[] bytes) throws Exception {

@@ -89,12 +89,13 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 All three calls take the fix ID as `arg` and the exact package as string extra
 `package`. No caller-supplied paths, keys or values are accepted.
 
-- `settings.status` reads without changing the emulator or journal.
+- `settings.status` reads without changing the emulator.
 - `settings.apply` sets the option once at launch, or records that it was
   already right. A later change is the player's choice. Only an explicit
   setup request should pass `again=true`.
-- `settings.restore` undoes only the option we changed, including removing
-  an added record. If the player already changed it, restore leaves it alone.
+- `settings.restore` puts back the value replaced by the latest setup,
+  removing the record if it was absent. If the player already changed it,
+  restore leaves it alone.
 
 A successful reply has `ok=true`, `state` (right, wrong, missing or unknown),
 `running`, `phase` (none, kept, applied, restored or failed), `canRestore`,
@@ -113,6 +114,8 @@ preferences `.xml.bak` blocks preference edits.
 The plugin keeps a journal per fix, package and first install time, the full
 original and up to three recent pre-reapply copies in private no-backup
 storage. Foldcade never receives their contents. Updates keep the journal.
+A reinstall or a missing config (for example after Clear storage) resets
+the journal and backups. The next launch with a config can run setup again.
 Uninstalling the plugin removes backups and the option to restore.
 
 ## Emulator saves

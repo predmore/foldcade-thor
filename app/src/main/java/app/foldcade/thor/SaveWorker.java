@@ -320,10 +320,19 @@ public final class SaveWorker {
         }
     }
 
+    static void clearFixTemps(String parent) throws IOException {
+        for (String name : names(parent)) {
+            if (!name.matches("\\.foldcade-fix-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\\.tmp")) continue;
+            var file = new File(parent, name).toPath();
+            if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(file);
+        }
+    }
+
     private void publishFix(Dir parent, ParcelFileDescriptor previous, String dest, byte[] data,
                             byte[] edited, String pkg, SettingFixes.Operation op) throws Exception {
         SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, false);
         plan.verify(previous);
+        clearFixTemps(parent.path);
         String tmp = parent.path + "/.foldcade-fix-" + UUID.randomUUID() + ".tmp";
         try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
             boolean moved = false;

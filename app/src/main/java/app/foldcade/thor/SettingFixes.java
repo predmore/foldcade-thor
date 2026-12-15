@@ -42,7 +42,7 @@ final class SettingFixes {
         } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
-    // Private worker pipe only. The inverse is the validated enum (or absence) from the original.
+    // Private worker pipe only. The inverse is the validated enum (or absence) from the latest apply.
     record Operation(Fix fix, int uid, int inverse, String expected) {
         static final int APPLY = -2;
         String encode() { return fix.id + ":" + uid + ":" + inverse + ":" + expected; }
