@@ -203,10 +203,10 @@ The system picker sees no roots.
 - `content://app.foldcade.thor.saves/tree/hokkaido` keeps IDs like
   `hokkaido:config/config.ini`. Hokkaido never appears in either other tree.
 - From 0.8.0, `content://app.foldcade.thor.saves/tree/appdata%3A` exposes
-  read-only save settings for Android user 0. IDs start with `appdata:<package>/`.
-  Only the listed files and their parents appear, even with a write grant.
+  save settings for Android user 0. IDs start with `appdata:<package>/`.
+  Settings stay read-only. From 0.11.0, only the M64Plus saves below are writable.
 
-### Save locations in 0.8.0
+### Private save locations
 
 In `appdata`, Azahar and melonDS use `shared_prefs/<package>_preferences.xml`,
 ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP uses `files/memstick_dir.txt`
@@ -215,6 +215,28 @@ credential entries and reject DTDs. The path and binary files pass through
 unchanged. RetroArch exposes only `files/retroarch.cfg` in `android-data`,
 with credential lines, streaming keys and achievement settings removed.
 These reads are limited to 1 MiB.
+
+For M64Plus FZ (including Pro and Amazon) and AE, read the default preferences
+before syncing. The filtered XML exposes only `gameDataStorageType`,
+`gameDataStoragePath` and `useFlatGameDataPath` (absent means false).
+
+- For `internal`, sync private `files/GameData`. FZ defaults to internal when
+  the mode is absent.
+- For `external`, sync `GameData` under the shared folder named by
+  `gameDataStoragePath` (absolute path, file URI or content tree URI).
+  Current AE defaults to external and initializes the folder to
+  `/sdcard/M64Plus`. Never sync or restore the private tree in external mode.
+  The emulator deletes private saves after a successful export at shutdown
+  and skips existing private files on import at launch. A private restore
+  could overwrite newer progress on the next export.
+- If the settings cannot be read or the external folder cannot be resolved,
+  skip sync.
+
+Only `.eep`, `.sra`, `.fla` and `.mpk` files can be read or written in the
+private tree, directly in GameData (flat mode) or in `<game>/SramData`.
+Game folders use the ROM header, country symbol and MD5, or just the MD5.
+Foldcade can create these folders. The game activity, core process or an
+open save blocks writes.
 
 ### Android/data rules
 
@@ -296,8 +318,10 @@ Close stages a copy in
 because Banana Native clones the entire title folder. Interrupted copies
 are hidden and cleared on the next write.
 
-Replacements keep the existing owner, group, mode and SELinux label. New
-entries inherit the parent's owner, group, label and group permissions
+Replacements keep the existing owner, group, mode and SELinux label.
+New private files use 0600 and directories use 0700, with the parent's UID,
+GID and full SELinux label including categories. New Android/data entries
+inherit the parent's owner, group, label and group permissions
 (0660 files and 2770 directories on a typical Thor). The worker checks
 these attributes and the parent's project ID (via Toybox `lsattr -p` on
 pinned descriptors) before publish. A failed recheck after publish is logged
@@ -386,7 +410,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.10.0 in `app/build.gradle.kts`.
+`versionName` is 0.11.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

@@ -36,11 +36,13 @@ record SaveAttributes(int uid, int gid, int mode, byte[] label, String project) 
     static int mode(int parent, boolean directory) {
         return directory ? 0700 | (parent & 02070) : 0600 | (parent & 0060);
     }
-    static SaveAttributes plan(ParcelFileDescriptor parent, ParcelFileDescriptor previous, boolean directory)
+    static SaveAttributes plan(ParcelFileDescriptor parent, ParcelFileDescriptor previous, boolean directory, boolean appdata)
             throws Exception {
         ParcelFileDescriptor source = previous == null ? parent : previous;
         StructStat s = Os.fstat(source.getFileDescriptor());
-        return new SaveAttributes(s.st_uid, s.st_gid, previous == null ? mode(s.st_mode, directory) : s.st_mode & 07777,
+        int permissions = previous != null ? s.st_mode & 07777
+            : appdata ? (directory ? 0700 : 0600) : mode(s.st_mode, directory);
+        return new SaveAttributes(s.st_uid, s.st_gid, permissions,
             Os.getxattr(pinned(source), LABEL), project(parent));
     }
     void apply(ParcelFileDescriptor file) throws Exception {

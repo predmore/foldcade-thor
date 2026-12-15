@@ -3,7 +3,10 @@ package app.foldcade.thor;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
 import org.xml.sax.Attributes;
@@ -16,10 +19,17 @@ final class PreferenceFilter extends DefaultHandler {
     private final StringBuilder out = new StringBuilder();
     private int depth, skip;
 
-    static byte[] filter(String text) throws IOException {
+    private final boolean mupen;
+    private final Set<String> seen = new HashSet<>();
+    private String stringKey;
+    private final StringBuilder value = new StringBuilder();
+
+    private PreferenceFilter(boolean mupen) { this.mupen = mupen; }
+
+    static byte[] filter(String text, boolean mupen) throws IOException {
         // Parse the very same decoded characters we checked. A declaration cannot switch encodings.
         if (text.contains("<!DOCTYPE")) throw new IOException("Unsupported preferences");
-        PreferenceFilter handler = new PreferenceFilter();
+        PreferenceFilter handler = new PreferenceFilter(mupen);
         try {
             SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(text)), handler);
         } catch (ParserConfigurationException | SAXException e) {
@@ -37,6 +47,25 @@ final class PreferenceFilter extends DefaultHandler {
     @Override public void startElement(String uri, String local, String tag, Attributes attrs) throws SAXException {
         if (++depth > 32 || depth == 1 && !tag.equals("map")) throw new SAXException();
         String key = attrs.getValue("name");
+        if (mupen) {
+            if (depth == 1) out.append("<map>");
+            if (stringKey != null) throw new SAXException();
+            if (depth != 2 || key == null) return;
+            switch (key) {
+                case "useFlatGameDataPath" -> {
+                    String flag = attrs.getValue("value");
+                    if (!tag.equals("boolean") || !seen.add(key) || !("true".equals(flag) || "false".equals(flag)))
+                        throw new SAXException();
+                    out.append("<boolean name=\"useFlatGameDataPath\" value=\"").append(flag).append("\"/>");
+                }
+                case "gameDataStorageType", "gameDataStoragePath" -> {
+                    if (!tag.equals("string") || !seen.add(key)) throw new SAXException();
+                    stringKey = key;
+                    value.setLength(0);
+                }
+            }
+            return;
+        }
         if (skip > 0 || key != null && SaveSettings.SECRET.matcher(key).find()) {
             if (depth == 1) throw new SAXException();
             skip++;
@@ -51,14 +80,50 @@ final class PreferenceFilter extends DefaultHandler {
         out.append('>');
     }
 
-    @Override public void endElement(String uri, String local, String tag) {
+    @Override public void endElement(String uri, String local, String tag) throws SAXException {
         depth--;
+        if (mupen) {
+            if (depth == 0) out.append("</map>");
+            if (stringKey != null) {
+                String text = value.toString();
+                if ("gameDataStorageType".equals(stringKey)
+                        ? !("internal".equals(text) || "external".equals(text)) : !folder(text))
+                    throw new SAXException();
+                out.append("<string name=\"").append(stringKey).append("\">");
+                escape(text);
+                out.append("</string>");
+                stringKey = null;
+            }
+            return;
+        }
         if (skip > 0) skip--;
         else out.append("</").append(tag).append('>');
     }
 
     @Override public void characters(char[] data, int start, int length) {
-        if (skip == 0) escape(new String(data, start, length));
+        if (stringKey != null) value.append(data, start, length);
+        else if (!mupen && skip == 0) escape(new String(data, start, length));
+    }
+
+    private static boolean folder(String text) {
+        if (text.isEmpty() || text.length() > 4096) return false;
+        String path = text;
+        if (!text.startsWith("/")) {
+            URI uri;
+            try { uri = URI.create(text); }
+            catch (IllegalArgumentException e) { return false; }
+            if (uri.getQuery() != null || uri.getFragment() != null) return false;
+            if ("content".equals(uri.getScheme())) {
+                if (uri.getRawAuthority() == null || !uri.getRawAuthority().matches("[a-zA-Z0-9._-]+")
+                        || uri.getRawPath() == null || !uri.getRawPath().matches("/tree/[^/]+")) return false;
+            } else if (!"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
+            path = uri.getPath();
+        }
+        if (path == null || !path.startsWith("/") || path.startsWith("//") || path.contains("\\")
+                || path.codePoints().anyMatch(Character::isISOControl)) return false;
+        for (String part : path.split("/"))
+            if (part.equals(".") || part.equals("..")) return false;
+        return true;
     }
 
     private void escape(String value) {

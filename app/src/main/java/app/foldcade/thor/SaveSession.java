@@ -20,8 +20,10 @@ final class SaveSession {
     }
     record Request(Op op, SavePath path, String arg) {
         Request {
-            if (path.appdata() && op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS)
-                throw new SecurityException("Read-only settings");
+            if (path.appdata() && op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS) {
+                if (path.pkg().isEmpty() || path.rule() != SaveRules.M64 || op == Op.FIX_READ || op == Op.FIX_WRITE)
+                    throw new SecurityException("Read-only settings");
+            }
             if (op == Op.COMMIT || op == Op.READ) {
                 if (!arg.matches("save-[0-9]+\\.tmp")) throw new SecurityException("Invalid staging file");
             }
@@ -52,7 +54,10 @@ final class SaveSession {
                 case READ -> {
                     if (!path.permits(false) || path.presenceOnly()) throw new SecurityException("Expected readable file");
                 }
-                case STAT, LIST -> { }
+                case LIST -> {
+                    if (path.appdata() && !path.permits(true)) throw new SecurityException("Expected directory");
+                }
+                case STAT -> { }
             }
         }
         void send(DataOutputStream out) throws IOException {

@@ -141,6 +141,9 @@ public final class SaveWorker {
         String dump = SaveSignals.activities();
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
+        if (path.rule() == SaveRules.M64) {
+            playing |= mupenRunning(pkg, SaveWorker::processAlive);
+        }
         int uid;
         try (Dir folder = Dir.walk((path.appdata() ? "/data/data" : SavePath.LOWER) + "/" + pkg)) {
             uid = Os.fstat(folder.fd.getFileDescriptor()).st_uid;
@@ -164,6 +167,10 @@ public final class SaveWorker {
     }
     private void checkDeadline() {
         if (System.nanoTime() > deadline) throw new IllegalStateException("busy: the save write took too long");
+    }
+    static boolean mupenRunning(String pkg, java.util.function.Predicate<String> alive) {
+        // Older builds (including AE 246) used a shared process name.
+        return alive.test(pkg + ":EmulationProcess") || alive.test("paulscode.android.mupen64plusae.GameActivity");
     }
     static boolean processAlive(String name) {
         File[] procs = new File("/proc").listFiles();
@@ -443,7 +450,7 @@ public final class SaveWorker {
 
     private void publishFix(Dir parent, ParcelFileDescriptor previous, String dest, byte[] data,
                             byte[] edited, String pkg, SettingFixes.Operation op) throws Exception {
-        SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, false);
+        SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, false, true);
         plan.verify(previous);
         clearFixTemps(parent.path);
         String tmp = parent.path + "/.foldcade-fix-" + UUID.randomUUID() + ".tmp";
@@ -640,7 +647,7 @@ public final class SaveWorker {
                 if (!path.legacy()) {
                     if (stat(hidden) == null) Os.mkdir(hidden, 0700);
                     opened = new Dir(hidden);
-                    SaveAttributes.plan(root.fd, null, true).apply(opened.fd);
+                    SaveAttributes.plan(root.fd, null, true, path.appdata()).apply(opened.fd);
                 }
                 dir = opened;
                 this.path = dir == null ? root.path : dir.path;
@@ -684,7 +691,7 @@ public final class SaveWorker {
             if (directory) Os.mkdir(tmp, 0700);
             boolean moved = false;
             try (ParcelFileDescriptor file = directory ? new Dir(tmp).fd : open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
-                SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, directory);
+                SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, directory, path.appdata());
                 plan.apply(file);
                 if (stage != null) {
                     byte[] hash = copy(stage, tmp);
