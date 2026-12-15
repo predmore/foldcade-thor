@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
         text("2  Open Foldcade › Settings › Plugins › Foldcade Thor and turn on “Control this device”.", 16, "#B5C2BA", 18);
         text("Controls appear in Foldcade when the required thor-features modules are installed and active.", 14, "#8F9F94", 24);
         if (BuildConfig.DEBUG) {
+            saveCheck();
             Button smoke = new Button(this); smoke.setText("Run device checks (debug)"); smoke.setAllCaps(false);
             content.addView(smoke);
             Button apps = new Button(this);
@@ -55,6 +56,30 @@ public final class MainActivity extends Activity {
             smoke.setOnClickListener(v -> runChecks(apps, smoke, false));
         }
         refresh(false);
+    }
+    private void saveCheck() {
+        Button button = new Button(this);
+        button.setText("Check save access (read only)");
+        button.setAllCaps(false);
+        content.addView(button);
+        button.setOnClickListener(view -> {
+            button.setEnabled(false);
+            status.setText("Checking saves…");
+            new Thread(() -> {
+                StringBuilder report = new StringBuilder();
+                try (var client = getContentResolver().acquireContentProviderClient(getPackageName() + ".saves")) {
+                    FoldcadeSavesProvider provider = (FoldcadeSavesProvider) client.getLocalContentProvider();
+                    provider.debugCheck(report);
+                } catch (Exception e) {
+                    android.util.Log.e("FoldcadeThor", "Save check failed", e);
+                    report.append(e);
+                }
+                runOnUiThread(() -> {
+                    status.setText(report);
+                    button.setEnabled(true);
+                });
+            }, "save-check").start();
+        });
     }
     private void runChecks(Button apps, Button smoke, boolean checkApps) {
         apps.setEnabled(false);

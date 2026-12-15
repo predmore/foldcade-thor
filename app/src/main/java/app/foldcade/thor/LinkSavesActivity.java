@@ -3,6 +3,8 @@ package app.foldcade.thor;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.ClipData;
+import android.net.Uri;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -15,22 +17,31 @@ public final class LinkSavesActivity extends Activity {
             cancel("not_allowed");
             return;
         }
-        String id = getIntent().getStringExtra("root");
-        if (id == null || !SavePath.ROOTS.containsKey(id)) { cancel("unknown_root"); return; }
-        if (!SavePath.ROOTS.get(id).installed(this)) { cancel("not_installed"); return; }
+        SaveWire.Link link;
+        try { link = SaveWire.link(getIntent().getStringExtra("root"), getIntent().getStringArrayExtra("roots")); }
+        catch (SecurityException e) { cancel("unknown_root"); return; }
         DeviceController controller = DeviceController.get(this);
         controller.submit(() -> {
             boolean granted = "granted".equals(controller.root.probe(false));
+            boolean available = granted && link.available(
+                SavePath.base(SaveRules.LEGACY).installed(this), () -> controller.saves.available(this));
             runOnUiThread(() -> {
                 if (!granted) { cancel("no_root"); return; }
-                setResult(RESULT_OK, new Intent().setData(DocumentsContract.buildTreeDocumentUri(
-                    getPackageName() + ".saves", id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+                if (!available) { cancel("not_installed"); return; }
+                Intent result = new Intent().setData(uri(link.trees().get(0))).addFlags(SaveWire.FLAGS);
+                if (link.clip()) {
+                    ClipData clip = ClipData.newRawUri("Saves", result.getData());
+                    for (int i = 1; i < link.trees().size(); i++) clip.addItem(new ClipData.Item(uri(link.trees().get(i))));
+                    result.setClipData(clip);
+                }
+                setResult(RESULT_OK, result);
                 finish();
             });
             return null;
         });
+    }
+    private Uri uri(String root) {
+        return DocumentsContract.buildTreeDocumentUri(getPackageName() + ".saves", root);
     }
     private void cancel(String reason) {
         setResult(RESULT_CANCELED, new Intent().putExtra("error", reason));

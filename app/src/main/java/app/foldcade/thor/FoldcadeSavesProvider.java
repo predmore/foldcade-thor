@@ -13,6 +13,7 @@ import android.provider.DocumentsProvider;
 import android.util.Log;
 import java.io.*;
 import java.util.concurrent.*;
+import java.util.List;
 
 public final class FoldcadeSavesProvider extends DocumentsProvider {
     private static final String[] ROOT_COLUMNS = { Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID,
@@ -54,10 +55,18 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         Request request = new Request(op, path, arg);
         if (op != Op.COMMIT && op != Op.STATUS) awaitWrites(path);
         return run(() -> {
-            if (!SavePath.ROOTS.get(path.root()).installed(getContext())) throw new IllegalStateException("not_installed");
+            if (!path.pkg().isEmpty() && !path.installed(getContext())) throw new IllegalStateException("not_installed");
             DeviceController c = controller();
             if (!"granted".equals(c.root.state()) && !"granted".equals(c.root.probe(false)))
                 throw new IllegalStateException("no_root");
+            if (path.pkg().isEmpty()) {
+                if (op == Op.STAT) return new Reply(List.of(new Entry(path, true, 0, 0)), null);
+                if (op != Op.LIST) throw new SecurityException("Virtual root");
+                List<Entry> children = new java.util.ArrayList<>();
+                for (SavePath base : c.saves.available(getContext()).bases())
+                    if (!base.legacy()) children.add(new Entry(path.child(base.pkg()), true, 0, 0));
+                return new Reply(children, null);
+            }
             return c.saves.run(getContext(), request);
         });
     }
@@ -65,8 +74,8 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
     @Override public Cursor queryRoots(String[] projection) {
         MatrixCursor result = new MatrixCursor(projection == null ? ROOT_COLUMNS : projection);
         if (CallerAuth.allowed(this) && run(() -> "granted".equals(controller().root.probe(false)))) {
-            for (String root : SavePath.available(getContext())) {
-                result.newRow().add(Root.COLUMN_ROOT_ID, root).add(Root.COLUMN_DOCUMENT_ID, root + ":")
+            for (String root : run(() -> controller().saves.available(getContext()).roots())) {
+                result.newRow().add(Root.COLUMN_ROOT_ID, root).add(Root.COLUMN_DOCUMENT_ID, SavePath.parse(SavePath.tree(root)).id())
                     .add(Root.COLUMN_TITLE, root).add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_IS_CHILD)
                     .add(Root.COLUMN_ICON, R.drawable.ic_launcher);
             }
@@ -76,7 +85,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
     @Override public boolean isChildDocument(String parent, String child) {
         authenticate();
         SavePath path = SavePath.parse(child), ancestor = SavePath.parse(parent);
-        return path.descendantOf(ancestor) || (parent.equals(ancestor.root()) && path.equals(ancestor));
+        return path.descendantOf(ancestor) || (parent.equals(SavePath.tree(ancestor.root())) && path.equals(ancestor));
     }
     @Override public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
         authenticate();
@@ -127,7 +136,10 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
             throws FileNotFoundException {
         authenticate();
-        return open(SavePath.parse(id), mode, signal);
+        ParcelFileDescriptor fd = open(SavePath.parse(id), mode, signal);
+        if (BuildConfig.DEBUG && id.equals("hokkaido:config/config.ini") && mode.equals("r"))
+            Log.i("FoldcadeThor", "Hokkaido config read by " + getCallingPackage() + " bytes=" + fd.getStatSize());
+        return fd;
     }
     private ParcelFileDescriptor open(SavePath path, String mode, CancellationSignal signal) throws FileNotFoundException {
         if (signal != null) signal.throwIfCanceled();
@@ -171,22 +183,79 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         authenticate();
         if (!"saves.status".equals(method)) return super.call(method, arg, extras);
-        if (arg == null || !SavePath.ROOTS.containsKey(arg)) return DeviceController.error("unknown_root", "Unknown save root");
-        String title = extras == null ? null : extras.getString("title");
-        if (title != null && !SavePath.validTitle(title)) return DeviceController.error("bad_request", "Invalid title");
-        Bundle result = new Bundle();
-        boolean installed = SavePath.ROOTS.get(arg).installed(getContext());
-        String root = run(() -> controller().root.probe(false));
-        result.putBoolean("ok", true);
-        result.putString("root", root);
-        result.putBoolean("installed", installed);
-        SaveBusy b = new SaveBusy(false, null, false, false);
-        if (installed && root.equals("granted"))
-            b = execute(Op.STATUS, SavePath.parse(arg), title == null ? "" : title).busy();
-        result.putBoolean("running", b.running());
-        if (b.title() != null) result.putString("runningTitle", b.title());
-        if (title != null) result.putBoolean("titleBusy", b.locked() || b.journal());
-        result.putBoolean("journal", b.journal());
+        Bundle result = status(arg, extras);
+        if (BuildConfig.DEBUG && SavePath.HOKKAIDO.equals(arg))
+            Log.i("FoldcadeThor", "Hokkaido status for " + getCallingPackage() + " ok=" + result.getBoolean("ok"));
         return result;
+    }
+
+    private Bundle status(String arg, Bundle extras) {
+        boolean legacy = SavePath.HOKKAIDO.equals(arg);
+        SavePath base;
+        if (arg == null) return DeviceController.error("unknown_root", "Unknown save root");
+        try { base = SavePath.base(legacy ? SaveRules.LEGACY : arg); }
+        catch (SecurityException e) { return DeviceController.error("unknown_root", "Unknown save root"); }
+        String title = extras == null ? null : extras.getString("title");
+        String document = extras == null ? null : extras.getString("document");
+        SavePath scope;
+        try {
+            scope = SaveWire.scope(base, document, title);
+        } catch (IllegalArgumentException | SecurityException e) {
+            return DeviceController.error("bad_request", "Invalid save document or title");
+        }
+        boolean installed = base.installed(getContext());
+        String root = run(() -> controller().root.probe(false));
+        if (!legacy && !"granted".equals(root)) return DeviceController.error("no_root", "Root unavailable");
+        SaveBusy b = new SaveBusy(false, null, false, false);
+        if (installed && root.equals("granted")) {
+            try { b = execute(Op.STATUS, scope, title == null ? "" : title).busy(); }
+            catch (IllegalStateException e) {
+                if ("fuse".equals(e.getMessage())) return DeviceController.error("fuse", "FUSE-BPF unavailable");
+                return DeviceController.error("busy", "Cannot verify save status");
+            }
+        }
+        Bundle result = new Bundle();
+        SaveWire.status(legacy, root, installed, b, title != null || scope.title() != null).forEach((key, value) -> {
+            if (value instanceof Boolean flag) result.putBoolean(key, flag);
+            else result.putString(key, (String) value);
+        });
+        return result;
+    }
+
+    /** Called only on the local provider instance by the debug status page. No Binder route. */
+    void debugCheck(StringBuilder report) throws Exception {
+        if (!BuildConfig.DEBUG) throw new SecurityException();
+
+        String[] packages = run(() -> controller().handle("state", null, null).getStringArray("savePackages"));
+        report.append("savePackages (").append(packages.length).append(")\n");
+        for (String pkg : packages) {
+            SavePath base = SavePath.base(pkg);
+            String probe = switch (pkg) {
+                case "dev.lichii.android" -> "config/config.ini";
+                case "dev.eden.eden_emulator", "dev.legacy.eden_emulator" -> "nand/user/save";
+                case "aenu.aps3e", "aenu.aps3e.premium" -> "config/config.yml";
+                case "xendroid.compose.fork" -> "content";
+                case "dev.dfd.fractal" -> "settings.xml";
+                case "org.dolphinemu.dolphinemu" -> "GC";
+                case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "PCSX2-Android.ini";
+                case "com.github.stenzek.duckstation" -> "settings.ini";
+                case "me.magnum.melonds", "me.magnum.melonds.nightly" -> "saves";
+                default -> "";
+            };
+            String line = pkg + " " + probe;
+            try {
+                Bundle state = status(pkg, null);
+                if (!state.getBoolean("ok")) throw new IOException(state.getString("error"));
+                line += " game=" + state.getBoolean("game") + " open=" + state.getBoolean("open")
+                    + " activity=" + state.getBoolean("activity");
+                if (base.legacy()) Log.i("FoldcadeThor", "hokkaido status " + status("hokkaido", null));
+                SavePath path = probe.isEmpty() ? base : SavePath.parse(base.id() + (base.legacy() ? "" : "/") + probe);
+                if (execute(Op.STAT, path, "").entries().get(0).directory())
+                    line += " entries=" + execute(Op.LIST, path, "").entries().size();
+                else try (var fd = open(path, "r", null)) { line += " bytes=" + fd.getStatSize(); }
+            } catch (Exception e) { line += " " + e; }
+            Log.i("FoldcadeThor", line);
+            report.append(line).append('\n');
+        }
     }
 }

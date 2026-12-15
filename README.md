@@ -2,7 +2,7 @@
 
 A root device-controls plugin for [Foldcade](https://github.com/predmore/foldcade)
 on the AYN Thor. It exposes fan, stick lights, per-screen brightness, panel power
-and per-game fan settings through Foldcade device protocol 1. It also links Hokkaido saves
+and per-game fan settings through Foldcade device protocol 1. It also links emulator saves
 for sync and lets Foldcade manage app access and restart emulators. Foldcade does not
 need root. This app bundles no modules or native binaries.
 
@@ -76,18 +76,66 @@ Status and stop also exclude the authenticated caller. Invalid targets return
 `bad_request`. The debug app check stops StickCal and grants file access to
 signed debug Foldcade. Open StickCal first.
 
-## Hokkaido saves
+## Emulator saves
 
-With root granted and Hokkaido installed, device protocol 1 adds the `saves`
-capability and lists `hokkaido` in `saveRoots`. The launcher starts
-`app.foldcade.thor.LinkSavesActivity` for result with `root=hokkaido`. Android
-identifies the result recipient and the plugin verifies its package and signing
-certificates. On success, persist the returned read/write prefix grant for
-`content://app.foldcade.thor.saves/tree/hokkaido` (debug authority
-`app.foldcade.thor.debug.saves`). Documents use IDs like
-`hokkaido:config/config.ini`. The permission alone is insufficient. The
-documents provider checks the same caller identity as the device provider
-and presents no roots to the system picker.
+With root granted, protocol 1 advertises `saves` when at least one enabled
+emulator has its base directory on disk or Hokkaido is installed and enabled.
+`savePackages` lists enabled packages with existing bases. The legacy Hokkaido
+root and its single-root link depend only on installation and enabled state.
+`saveRoots` lists `hokkaido`, `android-data`, or both. Android owns the package
+and `files` folders. The bridge never creates them.
+
+Start `app.foldcade.thor.LinkSavesActivity` for result with a string array
+`roots`. Persist the read/write prefix grants on the returned trees. The first
+URI is in data and all are in ClipData. The old single `root=hokkaido` request
+still returns just data. Unknown roots cancel the whole request. Android
+identifies the result recipient. Both the activity and documents provider
+check the pinned Foldcade caller. A URI permission alone is insufficient.
+The system picker sees no roots.
+
+- `content://app.foldcade.thor.saves/tree/primary%3AAndroid%2Fdata` uses
+  IDs like `primary:Android/data/aenu.aps3e/files/aps3e/config`. Only listed
+  packages and allowed paths appear. Debug uses `app.foldcade.thor.debug.saves`.
+- `content://app.foldcade.thor.saves/tree/hokkaido` keeps IDs like
+  `hokkaido:config/config.ini`. Hokkaido never appears in the other tree.
+
+### Android/data rules in 0.4.0
+
+Paths start in each package's `files` folder. A writable folder includes
+its contents. Only explicit parent folders can be created on the way to it.
+`SaveRules.java` lists every package variant and exact match.
+
+| Emulator | Writable saves | Other access |
+| --- | --- | --- |
+| aPS3e | `aps3e/config/dev_hdd0/home/<8 digits>/savedata/<folder>` | Config, VFS and default YAML, local username, logs folder and firmware marker presence. Create `aps3e/firmware/PS3UPDAT.PUP` once |
+| Xendroid+ | `compose/content/<16 hex>/<8 hex>/00000001/<entry>` | Config, headers, profile |
+| Fractal | `mlc01/usr/save/<8 hex>/<8 hex>/user/<folder>` | Settings and title metadata |
+| Dolphin GC | `GC/{USA,EUR,JAP}/Card A/*.gci` | Config and GameSettings INIs |
+| ARMSX2 | `memcards/*.ps2` files and folders | Settings, create BIOS files once |
+| DuckStation | `memcards/*.mcd` | Settings, create BIOS files once |
+| Eden | Switch titles as below | Same reads as Hokkaido |
+| PPSSPP | `PSP/SAVEDATA/<folder>` | PPSSPP INI |
+| melonDS | `saves/*.sav` | None |
+| GBA, GBC, NES, Snes9x and MD .emu | `EmuEx/*/saves/<entry>` | None |
+
+Outside save units, drivers, caches, libraries, cheats, patches, mods, shaders, textures,
+resources, databases, private preferences and log contents stay hidden.
+Inside a unit, these names can be game data and are preserved.
+Settings are read-only. The marked INI settings omit credential lines and
+achievement sections. Filtered settings have a 1 MiB limit. JSON and YAML
+with potential credentials are refused as a whole. Create-only targets publish on first close and
+cannot be overwritten, renamed or deleted.
+
+Call `saves.status` on the saves authority with an advertised package and
+optional `document` inside one of its save units. Switch titles also accept
+`title` (16 hex). Package calls add `game` (emulation activity or held game
+lock), `open` (that UID has a descriptor under the unit, or any unit without
+a document) and `activity` (including menus). The worker independently blocks
+mutations on game, open, title lock or journal. A menu alone is safe.
+Status and writes fail closed if FUSE-BPF is unavailable (`fuse`). The debug
+status page checks each available package read-only.
+
+### Hokkaido
 
 The root maps to `/data/media/0/Android/data/dev.lichii.android/files`. The
 allow-list includes these paths and their ancestors for navigation.
@@ -117,16 +165,24 @@ The device executor owns a second persistent process started by Magisk
 mount namespace lets it see Hokkaido's game-state file. The helper checks UID 0,
 uses framed requests over private pipes and walks directories with pinned file
 descriptors and no symlink following. File bytes pass through private cache
-files. Close triggers a copy to a temporary file in the profile folder beside
-the title, never inside it, because Banana Native clones the whole title folder
-at each mount. The temporary file takes the destination's owner/group, SELinux
-label and file mode 0660 (or directory mode 0770 with inherited setgid) before
-any byte is written. Then come size and SHA-256 checks, fsync, a fresh busy
-check and an atomic rename. Each write first clears `.foldcade-` leftovers from
-an interrupted one, and listings hide them. The worker stops publishing 20 s
+files. Listings stop at 10,000 entries. Android/data reads and commits are capped at
+64 MiB per file, or 1 GiB for PS3, Xbox 360 and Wii U. Hokkaido has no transfer cap.
+Close stages a copy in
+`.foldcade-staging` under the base. Hokkaido still stages beside the title
+because Banana Native clones the entire title folder. Interrupted copies
+are hidden and cleared on the next write.
+
+Replacements keep the existing owner, group, mode and SELinux label. New
+entries inherit the parent's owner, group, label and group permissions
+(0660 files and 2770 directories on a typical Thor). The worker checks
+these attributes and the parent's project ID (via Toybox `lsattr -p` on
+pinned descriptors) before publish. A failed recheck after publish is logged
+and the committed write still succeeds. The worker verifies size and SHA-256,
+syncs the copy and checks busy state again before atomic rename.
+The worker stops publishing 20 s
 into a request, before the session's 30 s timeout, so a write never lands after
-the caller was told it failed. A delete checks the whole tree, moves it beside
-the title in one rename, then removes it, so an interrupted delete never leaves a
+the caller was told it failed. A delete checks the whole tree, moves it into
+staging in one rename, then removes it, so an interrupted delete never leaves a
 half-deleted save. A path that isn't on disk is reported as
 `FileNotFoundException`. Android delivers close
 asynchronously. Verify writes by reading back the document. The next read
@@ -205,7 +261,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.3.0 in `app/build.gradle.kts`.
+`versionName` is 0.4.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

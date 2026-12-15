@@ -44,6 +44,7 @@ final class DeviceController {
         Bundle b = new Bundle(); b.putBoolean("ok", true); b.putInt("protocol", 1);
         b.putString("device", "ayn-thor"); b.putString("root", root.state());
         b.putStringArray("saveRoots", new String[0]);
+        b.putStringArray("savePackages", new String[0]);
         b.putStringArray("capabilities", new String[0]); return b;
     }
     private static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
@@ -171,7 +172,9 @@ final class DeviceController {
         }
         List<String> caps = new ArrayList<>();
         caps.add("apps");
-        String[] roots = SavePath.available(context);
+        SaveSession.Available available = saves.available(context);
+        String[] roots = available.roots();
+        b.putStringArray("savePackages", available.packages());
         if (roots.length > 0) caps.add("saves");
         b.putStringArray("saveRoots", roots);
         if (fanCap) {
