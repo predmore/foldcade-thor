@@ -101,6 +101,10 @@ public class GameNativeLibraryTest {
         root.broken = 4;
         assertThrows(Failure.class, () -> library.read(folder.getRoot(), root, 10132));
         assertEquals(4, root.copies);
+        // The same unreadable database isn't copied again until GameNative writes it.
+        assertThrows(Failure.class, () -> library.read(folder.getRoot(), root, 10132));
+        assertEquals(4, root.copies);
+        root.stamp += "\n12288:newer";
         library.read(folder.getRoot(), root, 10132);
         assertEquals(5, root.copies);
     }

@@ -31,12 +31,16 @@ final class GameNativeLibrary {
 
     private String lastStamp;
     private Bundle lastReply;
+    // A database that couldn't be read stays unreadable until GameNative writes it again.
+    private String failedStamp;
+    private Failure lastFailure;
 
     Bundle read(File cache, RootRunner root, int uid) throws Failure {
         RootRunner.Result stat = root.run(Commands.gameNativeStat(uid));
         if (stat.code() != 0 || stat.out().isBlank()) throw new Failure("unknown", "GameNative stat unavailable");
         String stamp = uid + ":" + stat.out();
         if (stamp.equals(lastStamp)) return lastReply;
+        if (stamp.equals(failedStamp)) throw lastFailure;
 
         File dir = new File(cache, "gamenative");
         try {
@@ -44,9 +48,16 @@ final class GameNativeLibrary {
                 lastReply = snapshot(dir, root, uid);
             } catch (Failure malformed) {
                 // A checkpoint between streams can leave the copy unreadable. Start over once.
-                lastReply = snapshot(dir, root, uid);
+                try {
+                    lastReply = snapshot(dir, root, uid);
+                } catch (Failure again) {
+                    failedStamp = stamp;
+                    lastFailure = again;
+                    throw again;
+                }
             }
             lastStamp = stamp;
+            failedStamp = null;
             return lastReply;
         } catch (IOException e) {
             // A root timeout or filesystem failure is not a malformed database.
