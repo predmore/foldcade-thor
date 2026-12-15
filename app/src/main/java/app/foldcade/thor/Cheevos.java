@@ -309,15 +309,26 @@ final class Cheevos {
         byte[] get(String id) { return bytes.get(id); }
     }
 
+    /**
+     * What the emulator holds. [user] is the name it has, even without a token. [state] is SIGNED_IN only with
+     * both a name and a token: an emulator that signed out keeps its name (PPSSPP does) but has no credentials.
+     */
     record Account(String state, String user, boolean token) {
         static final String SIGNED_OUT = "signedOut", SIGNED_IN = "signedIn", MISSING = "missing", UNKNOWN = "unknown";
-        boolean is(String user) { return state.equals(SIGNED_IN) && this.user.equalsIgnoreCase(user); }
+        /** The emulator's name is [user], in any case, with or without a token. */
+        boolean is(String user) { return !this.user.isEmpty() && this.user.equalsIgnoreCase(user); }
+        boolean readable() { return state.equals(SIGNED_OUT) || state.equals(SIGNED_IN); }
     }
 
-    /** The first username found, in file order, as the emulator resolves it. */
-    static Account account(Target target, Files files) {
+    static Account account(Target target, Files files) { return account(target, files, List.of()); }
+
+    /**
+     * The first username found, in file order, as the emulator resolves it. A token without a name is
+     * the player's unless [ours], Foldcade's journal, proves Foldcade wrote it: then nobody can tell whose it is.
+     */
+    static Account account(Target target, Files files, List<FilePlan> ours) {
         String user = "";
-        boolean token = false;
+        boolean token = false, stray = false;
         try {
             for (Spec spec : target.files) {
                 byte[] data = files.get(spec.id);
@@ -327,7 +338,10 @@ final class Cheevos {
                 }
                 if (spec.format == Format.RAW) {
                     if (data.length > RAW_LIMIT) return new Account(Account.UNKNOWN, "", false);
-                    token |= data.length > 0;
+                    if (data.length > 0) {
+                        token = true;
+                        stray |= !wrote(ours, spec.id, "", new String(data, StandardCharsets.UTF_8));
+                    }
                     continue;
                 }
                 Doc doc = Doc.parse(data);
@@ -337,17 +351,39 @@ final class Cheevos {
                     Hit hit = find(doc, spec, scope, key.name);
                     String value = hit == null ? "" : value(raw(doc, hit));
                     if (key.role == Role.USER && user.isEmpty()) user = value;
-                    if (key.role == Role.TOKEN) token |= !value.isEmpty();
+                    if (key.role == Role.TOKEN && !value.isEmpty()) {
+                        token = true;
+                        stray |= !wrote(ours, spec.id, key.name, value);
+                    }
                 }
             }
         } catch (Invalid e) { return new Account(Account.UNKNOWN, "", false); }
         if (!user.isEmpty() && !validUser(user)) return new Account(Account.UNKNOWN, "", false);
-        return new Account(user.isEmpty() ? Account.SIGNED_OUT : Account.SIGNED_IN, user, token);
+        if (user.isEmpty()) return new Account(stray ? Account.UNKNOWN : Account.SIGNED_OUT, "", token);
+        return new Account(token ? Account.SIGNED_IN : Account.SIGNED_OUT, user, token);
+    }
+
+    /** Foldcade's journal says it wrote [value] to [file]'s [key]. */
+    private static boolean wrote(List<FilePlan> ours, String file, String key, String value) {
+        return written(ours, file, key, value) != null;
+    }
+
+    private static KeyPlan written(List<FilePlan> ours, String file, String key, String value) {
+        if (ours == null) return null;
+        for (FilePlan plan : ours) {
+            if (!plan.file.equals(file)) continue;
+            KeyPlan entry = plan.key(key);
+            if (entry != null && matches(entry.after, value)) return entry;
+        }
+        return null;
     }
 
     // ---- Plans: what an apply changed, enough to undo only that ----
 
-    /** before is the raw value text, or null when the line was absent. after is the value written, or a token's hash. */
+    /**
+     * before is the raw value text, or null when the line was absent. A token's before is always empty or null:
+     * Foldcade only fills an empty token, or replaces one it wrote. after is the value written, or a token's hash.
+     */
     record KeyPlan(String name, String before, String after) {}
 
     record FilePlan(String file, boolean created, boolean section, boolean newline, List<KeyPlan> keys) {
@@ -369,19 +405,38 @@ final class Cheevos {
 
     /** Only an emulator with no account, or with this same one, is ever signed in. */
     static boolean eligible(Account account, String user) {
-        return account.state.equals(Account.SIGNED_OUT) || account.is(user);
+        return eligible(account.state, account.user, user);
+    }
+
+    static boolean eligible(String state, String named, String user) {
+        return (state.equals(Account.SIGNED_OUT) || state.equals(Account.SIGNED_IN))
+            && (named.isEmpty() || named.equalsIgnoreCase(user));
     }
 
     static Result apply(Target target, Files files, String user, String token) throws Invalid {
-        if (!validUser(user) || !validToken(token) || !eligible(account(target, files), user)) throw new Invalid();
+        return apply(target, files, user, token, List.of());
+    }
+
+    /**
+     * Fills in what's missing. A token is written only where there is none, or where [ours], Foldcade's journal,
+     * proves Foldcade wrote the one there. A token the player got any other way is theirs and stays.
+     */
+    static Result apply(Target target, Files files, String user, String token, List<FilePlan> ours) throws Invalid {
+        if (!validUser(user) || !validToken(token) || !eligible(account(target, files, ours), user)) throw new Invalid();
         Map<String, byte[]> changed = new LinkedHashMap<>();
         List<FilePlan> plan = new ArrayList<>();
         for (Spec spec : target.files) {
             if (!spec.write) continue;
             byte[] data = files.get(spec.id);
             if (spec.format == Format.RAW) {
-                if (data != null && token.equals(new String(data, StandardCharsets.UTF_8))) continue;
-                String before = data == null ? null : Base64.getEncoder().encodeToString(data);
+                String before = data == null ? null : "";
+                if (data != null && data.length > 0) {
+                    if (data.length > RAW_LIMIT) throw new Invalid();
+                    String current = new String(data, StandardCharsets.UTF_8);
+                    KeyPlan mine = written(ours, spec.id, "", current);
+                    if (token.equals(current) || mine == null) continue;
+                    before = mine.before;
+                }
                 changed.put(spec.id, token.getBytes(StandardCharsets.UTF_8));
                 plan.add(new FilePlan(spec.id, data == null, false, false, List.of(new KeyPlan("", before, sha(token)))));
                 continue;
@@ -394,16 +449,18 @@ final class Cheevos {
             for (Key key : spec.keys) {
                 Hit hit = find(doc, spec, scope, key.name);
                 String current = hit == null ? "" : value(raw(doc, hit));
+                // Foldcade's own earlier token, replaced: restore still reaches what was there before it.
+                KeyPlan mine = key.role == Role.TOKEN && !current.isEmpty() ? written(ours, spec.id, key.name, current) : null;
                 String wanted = switch (key.role) {
                     case USER -> current.isEmpty() ? user : null;
-                    case TOKEN -> token.equals(current) ? null : token;
+                    case TOKEN -> current.isEmpty() || mine != null && !token.equals(current) ? token : null;
                     case ENABLE -> truthy(current) ? null : key.on;
                 };
                 if (wanted == null) continue;
                 String after = key.role == Role.TOKEN ? sha(wanted) : wanted;
                 if (hit != null) {
                     Line line = doc.lines.get(hit.line);
-                    keys.add(new KeyPlan(key.name, raw(doc, hit), after));
+                    keys.add(new KeyPlan(key.name, mine != null ? mine.before : raw(doc, hit), after));
                     line.text = line.text.substring(0, hit.start) + literal(spec, wanted) + line.text.substring(hit.end);
                     continue;
                 }
@@ -447,6 +504,17 @@ final class Cheevos {
         return new Result(changed, plan);
     }
 
+    /**
+     * The player changed the sign-in Foldcade made, in the emulator itself: another account, or a token Foldcade
+     * didn't write. It's theirs now, so Foldcade's record of it is dropped whole, never undone in part.
+     */
+    static boolean theirs(Target target, Files files, String owner, List<FilePlan> plan) {
+        Account account = account(target, files, plan);
+        if (account.readable() && !account.user.isEmpty() && !account.user.equalsIgnoreCase(owner)) return true;
+        try { return signedInSince(target, files, plan); }
+        catch (Invalid unreadable) { return false; }
+    }
+
     /** A token the emulator holds now, other than Foldcade's, means the player signed in there since: hands off. */
     private static boolean signedInSince(Target target, Files files, List<FilePlan> plan) throws Invalid {
         for (FilePlan file : plan) {
@@ -469,13 +537,20 @@ final class Cheevos {
         return false;
     }
 
-    /**
-     * Puts back what [plan] replaced, key by key, only where the emulator still holds what Foldcade wrote,
-     * and never while it's signed in to another account. Undoing an untouched apply restores every byte.
-     */
     static Result restore(Target target, Files files, String user, List<FilePlan> plan) throws Invalid {
-        Account account = account(target, files);
-        if (!account.state.equals(Account.SIGNED_OUT) && !account.is(user) || signedInSince(target, files, plan))
+        return restore(target, files, user, user, plan);
+    }
+
+    /**
+     * Puts back what [plan] replaced for [owner], the account Foldcade signed in, key by key, only where the
+     * emulator still holds what Foldcade wrote. Only [owner] can ask: another account signed in to Foldcade
+     * since never signs out the first one's emulators. Never while the emulator has another account, or a
+     * token of its own. Undoing an untouched apply restores every byte.
+     */
+    static Result restore(Target target, Files files, String owner, String requester, List<FilePlan> plan) throws Invalid {
+        Account account = account(target, files, plan);
+        if (owner == null || requester == null || !owner.equalsIgnoreCase(requester) || !account.readable()
+                || !account.user.isEmpty() && !account.is(owner) || signedInSince(target, files, plan))
             return new Result(Map.of(), List.of());
         Map<String, byte[]> changed = new LinkedHashMap<>();
         for (Spec spec : target.files) {
@@ -564,6 +639,9 @@ final class Cheevos {
                     if (key == null || !names.add(name) || !bounded(after) || (before != null && !bounded(before))
                             || (key.role == Role.TOKEN) != after.startsWith("#")) throw new Invalid();
                     if (spec.format == Format.RAW && before != null) Base64.getDecoder().decode(before);
+                    // A journal never holds a token: Foldcade only ever replaced an empty one, or its own.
+                    if (key.role == Role.TOKEN && before != null && !(spec.format == Format.RAW ? before : value(before)).isEmpty())
+                        throw new Invalid();
                     // Foldcade never writes a mirror: only the absent name it expects the emulator to copy.
                     if (!spec.write && (before != null || !validUser(after))) throw new Invalid();
                     keys.add(new KeyPlan(name, before, after));

@@ -46,14 +46,20 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
         Cheevos.Target target = Cheevos.find(pkg);
         if (target == null) throw new Failure("bad_request", "Unknown emulator");
         String user = null, token = null;
+        int count = extras == null ? 0 : extras.size();
         if (method.equals(APPLY)) {
-            if (extras == null || extras.size() != 2 || !(extras.get("user") instanceof String u)
+            if (count != 2 || !(extras.get("user") instanceof String u)
                     || !(extras.get("token") instanceof String t)) throw new Failure("bad_request", "Expected user and token");
             if (!Cheevos.validUser(u)) throw new Failure("bad_request", "Invalid username");
             if (!Cheevos.validToken(t)) throw new Failure("bad_request", "Invalid token");
             user = u;
             token = t;
-        } else if (extras != null && !extras.isEmpty()) throw new Failure("bad_request", "Unknown sign-in argument");
+        } else if (count > 0 || method.equals(RESTORE)) {
+            // Restore names the account asking, and status may: only that account's own sign-ins are undone.
+            if (count != 1 || !(extras.get("user") instanceof String u)) throw new Failure("bad_request", "Expected user");
+            if (!Cheevos.validUser(u)) throw new Failure("bad_request", "Invalid username");
+            user = u;
+        }
         AppAccess app = AppAccess.validate(context, "app.status", pkg, null, caller);
         PackageInfo info = installed(context, pkg);
         if (info == null || info.applicationInfo.uid != app.uid()) throw new Failure("bad_request", "Emulator unavailable");
@@ -65,13 +71,18 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
 
     enum Mode { STATUS, PLAN, APPLY, RESTORE }
 
-    record Wire(Mode mode, Cheevos.Target target, String pkg, int uid, String user, String token,
+    /**
+     * [user] is the account asking: the one to sign in, or whose sign-ins to read back or undo. [owner] is the
+     * account Foldcade's journal [plan] belongs to. For a sign-in, [plan] is only proof of what Foldcade wrote.
+     */
+    record Wire(Mode mode, Cheevos.Target target, String pkg, int uid, String user, String owner, String token,
                 Map<String, String> expect, List<Cheevos.FilePlan> plan) {
         String encode() {
             try {
                 JSONObject json = new JSONObject().put("mode", mode.name()).put("target", target.id())
                     .put("pkg", pkg).put("uid", uid);
                 if (user != null) json.put("user", user);
+                if (owner != null) json.put("owner", owner);
                 if (token != null) json.put("token", token);
                 if (expect != null) json.put("expect", new JSONObject(expect));
                 if (plan != null) json.put("plan", Cheevos.encode(plan));
@@ -88,11 +99,13 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                 String pkg = json.getString("pkg");
                 int uid = json.getInt("uid");
                 String user = json.has("user") ? json.getString("user") : null;
+                String owner = json.has("owner") ? json.getString("owner") : null;
                 String token = json.has("token") ? json.getString("token") : null;
                 if (target == null || !target.packages().contains(pkg) || uid < 10000 || uid >= 100000)
                     throw new SecurityException();
                 boolean credentials = mode == Mode.PLAN || mode == Mode.APPLY;
                 if (credentials != (token != null) || (user != null && !Cheevos.validUser(user))
+                        || (owner != null && !Cheevos.validUser(owner))
                         || (token != null && !Cheevos.validToken(token)) || (mode != Mode.STATUS && user == null))
                     throw new SecurityException();
                 Map<String, String> expect = null;
@@ -108,9 +121,10 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                 }
                 if ((mode == Mode.APPLY || mode == Mode.RESTORE) != (expect != null)) throw new SecurityException();
                 List<Cheevos.FilePlan> plan = json.has("plan") ? Cheevos.decode(target, json.getJSONArray("plan")) : null;
-                if ((mode == Mode.RESTORE) && plan == null || (mode == Mode.PLAN || mode == Mode.APPLY) && plan != null)
-                    throw new SecurityException();
-                return new Wire(mode, target, pkg, uid, user, token, expect, plan);
+                // A journal comes with its owner, and a restore needs both.
+                if ((owner != null) != (plan != null) && !credentials || mode == Mode.RESTORE && plan == null
+                        || credentials && owner != null) throw new SecurityException();
+                return new Wire(mode, target, pkg, uid, user, owner, token, expect, plan);
             } catch (SecurityException e) {
                 throw new SecurityException("Invalid sign-in request");
             } catch (Exception e) {
@@ -120,12 +134,13 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
     }
 
     /** What the worker saw: never file contents or a token. */
+    /** [theirs]: the player changed in the emulator what Foldcade signed in (Cheevos.theirs). */
     record Seen(String state, String user, boolean token, Map<String, String> hashes, List<Cheevos.FilePlan> plan,
-                boolean restorable) {
+                boolean restorable, boolean theirs) {
         byte[] encode() {
             try {
                 JSONObject json = new JSONObject().put("state", state).put("user", user).put("token", token)
-                    .put("hashes", new JSONObject(hashes)).put("restorable", restorable);
+                    .put("hashes", new JSONObject(hashes)).put("restorable", restorable).put("theirs", theirs);
                 if (plan != null) json.put("plan", Cheevos.encode(plan));
                 return json.toString().getBytes(StandardCharsets.UTF_8);
             } catch (JSONException impossible) { throw new AssertionError(impossible); }
@@ -138,7 +153,7 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
             for (Cheevos.Spec spec : target.files()) if (seen.has(spec.id())) hashes.put(spec.id(), seen.getString(spec.id()));
             List<Cheevos.FilePlan> plan = json.has("plan") ? Cheevos.decode(target, json.getJSONArray("plan")) : null;
             return new Seen(json.getString("state"), json.getString("user"), json.getBoolean("token"), hashes, plan,
-                json.getBoolean("restorable"));
+                json.getBoolean("restorable"), json.getBoolean("theirs"));
         }
     }
 
@@ -192,9 +207,9 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
 
     // ---- The call ----
 
-    private Seen worker(SaveSession saves, Mode mode, String user, String token, Map<String, String> expect,
+    private Seen worker(SaveSession saves, Mode mode, String user, String owner, String token, Map<String, String> expect,
                         List<Cheevos.FilePlan> plan) throws Exception {
-        Wire wire = new Wire(mode, target, app.pkg(), app.uid(), user, token, expect, plan);
+        Wire wire = new Wire(mode, target, app.pkg(), app.uid(), user, owner, token, expect, plan);
         SettingFixes.Snapshot snapshot = saves.run(context, new SaveSession.Request(SaveSession.Op.CHEEVOS,
             SavePath.parse(SavePath.DATA), wire.encode())).snapshot();
         return Seen.decode(target, snapshot.bytes());
@@ -204,11 +219,17 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
         try {
             Journal journal = new Journal(context.getNoBackupFilesDir(), app.pkg(), info.firstInstallTime, target);
             boolean running = app.apply(root);
-            Seen seen = worker(saves, Mode.STATUS, journal.user, null, null, journal.has() ? journal.plan : null);
+            Seen seen = status(saves, journal);
+            if (journal.has() && seen.theirs) {
+                // The player signed in again, or to another account, in the emulator: it's all theirs now.
+                journal.save(journal.user, List.of());
+                seen = status(saves, journal);
+            }
             boolean changed = false;
-            if (method.equals(APPLY) && Cheevos.Account.SIGNED_OUT.equals(seen.state)
-                    || method.equals(APPLY) && Cheevos.Account.SIGNED_IN.equals(seen.state) && seen.user.equalsIgnoreCase(user)) {
-                Seen preview = worker(saves, Mode.PLAN, user, token, null, null);
+            if (method.equals(APPLY) && Cheevos.eligible(seen.state, seen.user, user)) {
+                // Foldcade's record, of any account, proves which tokens Foldcade wrote and may replace.
+                List<Cheevos.FilePlan> ours = journal.has() ? journal.plan : null;
+                Seen preview = worker(saves, Mode.PLAN, user, null, token, null, ours);
                 if (preview.plan != null && !preview.plan.isEmpty()) {
                     if (running) throw new Failure("busy", "Emulator is running");
                     requireSameInstall();
@@ -218,7 +239,7 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                     List<Cheevos.FilePlan> base = user.equalsIgnoreCase(String.valueOf(priorUser)) ? prior : List.of();
                     journal.save(user, Cheevos.merge(base, preview.plan));
                     try {
-                        seen = worker(saves, Mode.APPLY, user, token, preview.hashes, null);
+                        seen = worker(saves, Mode.APPLY, user, null, token, preview.hashes, ours);
                     } catch (IllegalStateException rejected) {
                         // A definite refusal before publishing changed nothing. A lost reply keeps the record.
                         if (!String.valueOf(rejected.getMessage()).startsWith("committed:")) {
@@ -229,22 +250,25 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                     }
                     changed = true;
                     // What a restore would now undo, as Foldcade reads it back.
-                    seen = worker(saves, Mode.STATUS, journal.user, null, null, journal.plan);
+                    seen = status(saves, journal);
                 }
-            } else if (method.equals(RESTORE) && journal.has() && seen.restorable) {
+            } else if (method.equals(RESTORE) && mine(journal, user) && seen.restorable) {
                 if (running) throw new Failure("busy", "Emulator is running");
                 requireSameInstall();
-                seen = worker(saves, Mode.RESTORE, journal.user, null, seen.hashes, journal.plan);
+                seen = worker(saves, Mode.RESTORE, user, journal.user, null, seen.hashes, journal.plan);
                 journal.save(journal.user, List.of());
                 changed = true;
             }
             Bundle reply = new Bundle();
             reply.putBoolean("ok", true);
             reply.putString("state", seen.state);
-            if (Cheevos.Account.SIGNED_IN.equals(seen.state)) reply.putString("user", seen.user);
+            // The name the emulator holds, even signed out: it never signs in another account over it.
+            if (!seen.user.isEmpty()) reply.putString("user", seen.user);
             reply.putBoolean("running", running);
             reply.putBoolean("changed", changed);
-            reply.putBoolean("canRestore", journal.has() && seen.restorable);
+            // Foldcade signed this emulator in for the account asking, and still can, or could, undo it.
+            reply.putBoolean("signedInByFoldcade", mine(journal, user));
+            reply.putBoolean("canRestore", mine(journal, user) && seen.restorable);
             reply.putLong("version", info.getLongVersionCode());
             return reply;
         } catch (Failure e) { throw e; }
@@ -256,6 +280,17 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
             android.util.Log.w("FoldcadeThor", "Sign-in operation failed: " + e.getClass().getSimpleName());
             throw new Failure("failed", "Sign-in operation failed");
         }
+    }
+
+    /** Read what the emulator holds, and what a restore for the account asking would undo. */
+    private Seen status(SaveSession saves, Journal journal) throws Exception {
+        return worker(saves, Mode.STATUS, user, journal.has() ? journal.user : null, null, null,
+            journal.has() ? journal.plan : null);
+    }
+
+    /** The journal is [user]'s: Alice's sign-ins are never undone by Bob, signed in to Foldcade since. */
+    static boolean mine(Journal journal, String user) {
+        return journal.has() && user != null && journal.user.equalsIgnoreCase(user);
     }
 
     private void requireSameInstall() throws Exception {

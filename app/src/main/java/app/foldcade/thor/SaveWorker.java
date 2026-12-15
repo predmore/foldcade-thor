@@ -1161,33 +1161,36 @@ public final class SaveWorker {
         boolean write = wire.mode() == CheevosSignIn.Mode.APPLY || wire.mode() == CheevosSignIn.Mode.RESTORE;
         if (root == null) {
             if (write) throw new IllegalStateException("busy: emulator folder changed");
-            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false));
+            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false, false));
         }
         Read read;
         try {
             read = cheevosRead(target, root, wire.uid());
         } catch (Exception e) {
             if (write) throw e;
-            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false));
+            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false, false));
         }
-        Cheevos.Account account = Cheevos.account(target, read.files());
+        List<Cheevos.FilePlan> ours = wire.plan() == null ? List.of() : wire.plan();
+        Cheevos.Account account = Cheevos.account(target, read.files(), ours);
         switch (wire.mode()) {
             case STATUS -> {
-                boolean restorable = false;
+                boolean restorable = false, theirs = false;
                 if (wire.plan() != null) {
-                    try { restorable = Cheevos.restore(target, read.files(), wire.user(), wire.plan()).changes(); }
+                    try { restorable = Cheevos.restore(target, read.files(), wire.owner(), wire.user(), ours).changes(); }
                     catch (Cheevos.Invalid ignored) { }
+                    theirs = Cheevos.theirs(target, read.files(), wire.owner(), ours);
                 }
                 return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), null,
-                    restorable));
+                    restorable, theirs));
             }
             case PLAN -> {
                 List<Cheevos.FilePlan> plan = null;
                 if (Cheevos.eligible(account, wire.user())) {
-                    try { plan = Cheevos.apply(target, read.files(), wire.user(), wire.token()).plan(); }
+                    try { plan = Cheevos.apply(target, read.files(), wire.user(), wire.token(), ours).plan(); }
                     catch (Cheevos.Invalid ignored) { }
                 }
-                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), plan, false));
+                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), plan,
+                    false, false));
             }
             default -> { }
         }
@@ -1195,8 +1198,8 @@ public final class SaveWorker {
         Cheevos.Result result;
         try {
             result = wire.mode() == CheevosSignIn.Mode.APPLY
-                ? Cheevos.apply(target, read.files(), wire.user(), wire.token())
-                : Cheevos.restore(target, read.files(), wire.user(), wire.plan());
+                ? Cheevos.apply(target, read.files(), wire.user(), wire.token(), ours)
+                : Cheevos.restore(target, read.files(), wire.owner(), wire.user(), ours);
         } catch (Cheevos.Invalid e) { throw new IllegalStateException("busy: settings changed"); }
         if (!"true".equals(SaveAttributes.command("/system/bin/getprop", "ro.fuse.bpf.is_running")))
             throw new IllegalStateException("fuse");
@@ -1216,8 +1219,8 @@ public final class SaveWorker {
             if (edited == Cheevos.Result.DELETE ? actual != null : !Arrays.equals(edited, actual))
                 throw new IOException("Sign-in verification failed");
         }
-        Cheevos.Account now = Cheevos.account(target, after.files());
-        return seen(new CheevosSignIn.Seen(now.state(), now.user(), now.token(), after.hashes(), null, false));
+        Cheevos.Account now = Cheevos.account(target, after.files(), ours);
+        return seen(new CheevosSignIn.Seen(now.state(), now.user(), now.token(), after.hashes(), null, false, false));
     }
 
     /** Every installed variant that could share the folder, not just the caller's. */

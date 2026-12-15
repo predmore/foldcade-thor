@@ -200,23 +200,40 @@ token with a key derived from the username, so it isn't supported.
 
 All three calls take the package as `arg`. `cheevos.apply` takes exactly two
 string extras, `user` (2–20 ASCII letters and digits, as RetroAchievements
-allows) and `token` (16–31 letters and digits). Status and restore take none.
+allows) and `token` (16–31 letters and digits). `cheevos.restore` takes
+exactly one, `user`: the account signed in to Foldcade. `cheevos.status` takes
+that `user` too, or none.
 
 - `cheevos.status` reads the emulator's account.
 - `cheevos.apply` writes only when the emulator has no username, or the same
-  one in any case. It fills in what's missing, replaces only a different token
-  for that same account, and turns achievements on. A missing section or key is
-  appended. Nothing else in the file moves.
-- `cheevos.restore` undoes the latest apply, key by key, only where a value
-  is still what the plugin wrote. It takes back the copy of the username ARMSX2
-  makes in `PCSX2-Android.ini` the same way, and deletes a file it created
-  once it's empty. Nothing is restored while another account is signed in, or
-  while the emulator holds a token of its own.
+  one in any case. It fills in what's missing and turns achievements on. A token
+  is written only where there is none, or where the journal proves the plugin
+  wrote the one there. A token the player got any other way stays. A missing
+  section or key is appended. Nothing else in the file moves.
+- `cheevos.restore` undoes the applies made for `user`, key by key, only where a
+  value is still what the plugin wrote. A journal kept for another account is
+  never undone. It takes back the copy of the username ARMSX2 makes in
+  `PCSX2-Android.ini` the same way, and deletes a file it created once it's
+  empty. Nothing is restored while another account is signed in, or while the
+  emulator holds a token of its own.
 
-A reply has `ok`, `state` (`signedOut`, `signedIn`, `missing` before the
-emulator writes its settings, or `unknown`), `user` while `signedIn` (the
-emulator's own account, never a token), `running`, `changed`, `canRestore` and
-`version`. Writes refuse with `busy` while any installed variant of the
+When the player signs in to another account in the emulator, or gets a token of
+their own there, even for the same username, the sign-in is theirs. The plugin
+drops that emulator's journal whole, so no restore can undo part of it.
+
+A reply has these fields:
+- `ok`.
+- `state`:
+  - `signedIn`: a username and a token.
+  - `signedOut`: no token. PPSSPP keeps the username when it signs out.
+  - `missing`: before the emulator writes its settings.
+  - `unknown`: a token with no username that the journal can't prove is the
+    plugin's, or a layout the plugin doesn't edit.
+- `user`: the username the emulator holds, whenever it has one. It's never a token.
+- `running` and `changed`.
+- `signedInByFoldcade`: the journal holds a sign-in for `user`.
+- `canRestore`: a restore for `user` would change something.
+- `version`. Writes refuse with `busy` while any installed variant of the
 emulator runs. Layouts the plugin doesn't edit return `unknown` and are never
 written:
 - duplicate or differently cased sections and keys
@@ -226,7 +243,9 @@ written:
 - an ARMSX2 `systemDir` outside shared storage
 
 The token reaches only the root worker's private pipe. Plans keep a SHA-256 in
-place of it. Exceptions, replies and logs never carry it. The worker re-reads
+place of it, and the journal never holds a token's old value: the plugin only
+fills an empty token, or replaces one it wrote. Exceptions, replies and logs
+never carry it. The worker re-reads
 every file, checks it against what was read before, and refuses while an
 emulator runs. Replacements keep the owner, group, mode, SELinux label and
 project ID. A created file takes these from a sibling the emulator wrote

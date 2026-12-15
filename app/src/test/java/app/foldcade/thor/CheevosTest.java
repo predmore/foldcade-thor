@@ -92,9 +92,10 @@ public class CheevosTest {
         assertTrue(s(signed.get("ini")).contains("AchievementsEnable = True\r\n"));
         // Hardcore is never touched.
         assertTrue(s(signed.get("ini")).contains("AchievementsChallengeMode = True\r\n"));
-        // A token-only leftover from an earlier sign-in of the same account is replaced, then restored.
-        roundTrip(PPSSPP, files("ini", ini.replace("AchievementsUserName = ", "AchievementsUserName = " + USER),
+        // The same account with a token of its own: that token is the player's and stays. Only the switch is set.
+        Files own = roundTrip(PPSSPP, files("ini", ini.replace("AchievementsUserName = ", "AchievementsUserName = " + USER),
             "dat", "OldOldOldOld1234"));
+        assertEquals("OldOldOldOld1234", s(own.get("dat")));
     }
 
     @Test public void armsx2WritesOnlyTheSecretsLayer() throws Exception {
@@ -165,7 +166,8 @@ public class CheevosTest {
         assertFalse(restore(DOLPHIN, switched, USER, applied.plan()).changes());
         // A later sign-in keeps the first original, so restore reaches the player's value.
         Files once = after(before, applied);
-        Result again = apply(DOLPHIN, once, USER, "NewNewNewNew1234");
+        Result again = apply(DOLPHIN, once, USER, "NewNewNewNew1234", applied.plan());
+        assertTrue(s(after(once, again).get("ini")).contains("ApiToken = NewNewNewNew1234"));
         List<FilePlan> merged = merge(applied.plan(), again.plan());
         Files twice = after(once, again);
         assertArrayEquals(before.get("ini"), after(twice, restore(DOLPHIN, twice, USER, merged)).get("ini"));
@@ -202,9 +204,9 @@ public class CheevosTest {
         assertNull(armsRoot(b("<!DOCTYPE map [<!ENTITY x \"y\">]><map/>"), "com.armsx2"));
     }
 
-    @Test public void wireRequestsAreStrictAndNeverEcho() {
+    @Test public void wireRequestsAreStrictAndNeverEcho() throws Exception {
         CheevosSignIn.Wire wire = new CheevosSignIn.Wire(CheevosSignIn.Mode.PLAN, DOLPHIN, "org.dolphinemu.dolphinemu",
-            10151, USER, TOKEN, null, null);
+            10151, USER, null, TOKEN, null, null);
         assertEquals(TOKEN, CheevosSignIn.Wire.decode(wire.encode()).token());
         String tampered = wire.encode().replace("org.dolphinemu.dolphinemu", "com.flycast.emulator");
         SecurityException e = assertThrows(SecurityException.class, () -> CheevosSignIn.Wire.decode(tampered));
@@ -217,5 +219,120 @@ public class CheevosTest {
         assertThrows(SecurityException.class, () -> CheevosSignIn.Wire.decode(wire.encode().replace("PLAN", "APPLY")));
         SaveSession.Request request = new SaveSession.Request(SaveSession.Op.CHEEVOS, SavePath.parse(SavePath.DATA), wire.encode());
         assertFalse(request.toString().contains(TOKEN));
+        // A journal travels with its owner. A restore needs both, and a sign-in never names one.
+        List<FilePlan> plan = apply(DOLPHIN, files("ini", ""), USER, TOKEN).plan();
+        CheevosSignIn.Wire restore = new CheevosSignIn.Wire(CheevosSignIn.Mode.RESTORE, DOLPHIN, "org.dolphinemu.dolphinemu",
+            10151, "Bob", USER, null, Map.of("ini", ""), plan);
+        assertEquals(USER, CheevosSignIn.Wire.decode(restore.encode()).owner());
+        assertThrows(SecurityException.class, () -> CheevosSignIn.Wire.decode(new CheevosSignIn.Wire(CheevosSignIn.Mode.RESTORE,
+            DOLPHIN, "org.dolphinemu.dolphinemu", 10151, "Bob", null, null, Map.of("ini", ""), plan).encode()));
+        assertThrows(SecurityException.class, () -> CheevosSignIn.Wire.decode(new CheevosSignIn.Wire(CheevosSignIn.Mode.PLAN,
+            DOLPHIN, "org.dolphinemu.dolphinemu", 10151, USER, USER, TOKEN, null, plan).encode()));
+        assertEquals(1, CheevosSignIn.Wire.decode(new CheevosSignIn.Wire(CheevosSignIn.Mode.PLAN, DOLPHIN,
+            "org.dolphinemu.dolphinemu", 10151, USER, null, TOKEN, null, plan).encode()).plan().size());
+    }
+
+    // ---- Review findings ----
+
+    /** Alice chose Only Foldcade, so RetroArch keeps her. Bob signs in to Foldcade, then signs out everywhere. */
+    @Test public void restoreOnlyUndoesTheAccountAskingForIt() throws Exception {
+        Files before = files("cfg", "video_driver = \"vulkan\"\n");
+        Result alice = apply(RETROARCH, before, "Alice", TOKEN);
+        Files signed = after(before, alice);
+        // Bob's sign-in never replaces Alice's.
+        assertFalse(eligible(account(RETROARCH, signed), "Bob"));
+        assertFalse(restore(RETROARCH, signed, "Alice", "Bob", alice.plan()).changes());
+        // Only Alice, in any case, can undo her own.
+        assertArrayEquals(before.get("cfg"), after(signed, restore(RETROARCH, signed, "Alice", "alice", alice.plan())).get("cfg"));
+        assertFalse(restore(RETROARCH, signed, "Alice", null, alice.plan()).changes());
+        // RetroArch still holds what Foldcade signed in for Alice, so her record stays for when she's back.
+        assertFalse(theirs(RETROARCH, signed, "Alice", alice.plan()));
+        // The plugin only offers or runs a restore for the journal's own account.
+        java.io.File root = java.nio.file.Files.createTempDirectory("cheevos").toFile();
+        CheevosSignIn.Journal journal = new CheevosSignIn.Journal(root, "com.retroarch.aarch64", 1, RETROARCH);
+        assertFalse(CheevosSignIn.mine(journal, "Alice"));
+        journal.user = "Alice";
+        journal.plan = alice.plan();
+        assertFalse(CheevosSignIn.mine(journal, "Bob"));
+        assertFalse(CheevosSignIn.mine(journal, null));
+        assertTrue(CheevosSignIn.mine(journal, "alice"));
+    }
+
+    /** PPSSPP's INI was reset, but its token file survived: whose token it is can't be told, so it's left alone. */
+    @Test public void aTokenWithoutANameIsNeverOverwrittenUnlessFoldcadeWroteIt() throws Exception {
+        Files reset = files("ini", "[Achievements]\nAchievementsEnable = True\n", "dat", "TheirTheirTheir1");
+        assertEquals(Account.UNKNOWN, account(PPSSPP, reset).state());
+        assertThrows(Invalid.class, () -> apply(PPSSPP, reset, USER, TOKEN));
+        Files dolphin = files("ini", "[Achievements]\nApiToken = TheirTheirTheir1\n");
+        assertEquals(Account.UNKNOWN, account(DOLPHIN, dolphin).state());
+        assertThrows(Invalid.class, () -> apply(DOLPHIN, dolphin, USER, TOKEN));
+        // Foldcade's own token, after the INI lost the name: the journal proves it, so it's replaced and restorable.
+        Files fresh = files("ini", "[Achievements]\nAchievementsUserName = \n");
+        Result first = apply(PPSSPP, fresh, USER, TOKEN);
+        Files lost = new Files(new HashMap<>(Map.of("ini", fresh.get("ini"), "dat", after(fresh, first).get("dat"))));
+        assertEquals(Account.SIGNED_OUT, account(PPSSPP, lost, first.plan()).state());
+        Result again = apply(PPSSPP, lost, USER, "NewNewNewNew1234", first.plan());
+        assertEquals("NewNewNewNew1234", s(after(lost, again).get("dat")));
+        List<FilePlan> merged = merge(first.plan(), again.plan());
+        Files signed = after(lost, again);
+        Files restored = after(signed, restore(PPSSPP, signed, USER, merged));
+        assertNull(restored.get("dat"));
+        assertArrayEquals(fresh.get("ini"), restored.get("ini"));
+    }
+
+    /**
+     * Dolphin: Foldcade wrote the name, token and switch. The player then signs in there themselves, with the same
+     * name. Their token is never replaced, and no restore takes back part of their account.
+     */
+    @Test public void aSameNameSignInInTheEmulatorIsThePlayersWhole() throws Exception {
+        Files before = files("ini", "[Achievements]\nEnabled = False\n");
+        Result applied = apply(DOLPHIN, before, USER, TOKEN);
+        String mine = s(after(before, applied).get("ini"));
+        Files relogged = files("ini", mine.replace("ApiToken = " + TOKEN, "ApiToken = TheirTheirTheir1"));
+        assertTrue(theirs(DOLPHIN, relogged, USER, applied.plan()));
+        assertEquals(Account.SIGNED_IN, account(DOLPHIN, relogged, applied.plan()).state());
+        // The next launch: nothing to write, even with the old record as proof of Foldcade's token.
+        assertFalse(apply(DOLPHIN, relogged, USER, TOKEN, applied.plan()).changes());
+        assertFalse(apply(DOLPHIN, relogged, USER, TOKEN).changes());
+        // A restore with the old record leaves the whole account: name, their token, and achievements on.
+        assertFalse(restore(DOLPHIN, relogged, USER, applied.plan()).changes());
+        assertEquals("[Achievements]\nEnabled = True\nUsername = " + USER + "\nApiToken = TheirTheirTheir1\n", s(relogged.get("ini")));
+        // A different name in the emulator is theirs too.
+        assertTrue(theirs(DOLPHIN, files("ini", mine.replace("Username = " + USER, "Username = Other")), USER, applied.plan()));
+        // Untouched, Foldcade's sign-in is its own, and restore takes back the whole account.
+        assertFalse(theirs(DOLPHIN, after(before, applied), USER, applied.plan()));
+        assertArrayEquals(before.get("ini"), after(after(before, applied), restore(DOLPHIN, after(before, applied), USER,
+            applied.plan())).get("ini"));
+    }
+
+    /** PPSSPP's logout clears the token and keeps the name: that's signed out, still named. */
+    @Test public void aNameWithoutATokenIsSignedOut() throws Exception {
+        Files loggedOut = files("ini", "[Achievements]\nAchievementsUserName = " + USER + "\nAchievementsEnable = True\n");
+        Account account = account(PPSSPP, loggedOut);
+        assertEquals(Account.SIGNED_OUT, account.state());
+        assertEquals(USER, account.user());
+        assertFalse(account.token());
+        // The same account fills the token back in. Another never replaces the name.
+        assertEquals(TOKEN, s(apply(PPSSPP, loggedOut, USER, TOKEN).files().get("dat")));
+        assertFalse(eligible(account, "Other"));
+        assertEquals(Account.SIGNED_IN, account(PPSSPP, files("ini", s(loggedOut.get("ini")), "dat", TOKEN)).state());
+    }
+
+    /** A journal never holds a token: another token is never replaced, and a plan with one is refused. */
+    @Test public void theJournalNeverHoldsAToken() throws Exception {
+        Files other = files("cfg", "cheevos_username = \"" + USER + "\"\ncheevos_token = \"TheirTheirTheir1\"\n");
+        Result result = apply(RETROARCH, other, USER, TOKEN);
+        assertFalse(s(result.files().get("cfg")).contains(TOKEN));
+        assertFalse(encode(result.plan()).toString().contains("TheirTheirTheir1"));
+        Files dat = files("ini", "[Achievements]\nAchievementsUserName = " + USER + "\n", "dat", "TheirTheirTheir1");
+        assertNull(apply(PPSSPP, dat, USER, TOKEN).files().get("dat"));
+        String leaked = "[{\"file\":\"ini\",\"created\":false,\"section\":false,\"newline\":false,"
+            + "\"keys\":[{\"name\":\"ApiToken\",\"before\":\"TheirTheirTheir1\",\"after\":\"" + sha(TOKEN) + "\"}]}]";
+        assertThrows(Invalid.class, () -> decode(DOLPHIN, new JSONArray(leaked)));
+        String raw = "[{\"file\":\"dat\",\"created\":false,\"section\":false,\"newline\":false,"
+            + "\"keys\":[{\"name\":\"\",\"before\":\"" + Base64.getEncoder().encodeToString(b("TheirTheirTheir1"))
+            + "\",\"after\":\"" + sha(TOKEN) + "\"}]}]";
+        assertThrows(Invalid.class, () -> decode(PPSSPP, new JSONArray(raw)));
+        assertEquals(1, decode(DOLPHIN, new JSONArray(leaked.replace("TheirTheirTheir1", ""))).size());
     }
 }
