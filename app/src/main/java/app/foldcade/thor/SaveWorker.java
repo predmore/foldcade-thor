@@ -294,7 +294,7 @@ public final class SaveWorker {
         if (op.inverse() != Operation.APPLY) return false;
         Fix fix = op.fix();
         String pkg = op.pkg();
-        if (!fix.external() || fix == FLYCAST) return config.shadowed();
+        if (!fix.external() || fix == FLYCAST || fix.launch()) return config.shadowed();
         String files = SavePath.LOWER + "/" + pkg + "/files";
         SettingsIni ini = (SettingsIni) config;
         if (!ini.autoOverrides()) return false;
@@ -366,6 +366,15 @@ public final class SaveWorker {
         } catch (Exception invalid) { return false; }
     }
 
+    private static boolean stockMemoryStick(int uid) {
+        try (Dir files = Dir.walk("/data/data/org.ppsspp.ppsspp/files")) {
+            String file = files.path + "/memstick_dir.txt";
+            StructStat entry = stat(file);
+            return entry != null && S_ISREG(entry.st_mode) && entry.st_uid == uid
+                && stockStick(new String(configBytes(file), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception invalid) { return false; }
+    }
+
     private Reply fix(Request request) throws Exception {
         SettingFixes.Operation op = SettingFixes.Operation.decode(request);
         String pkg = op.pkg();
@@ -380,6 +389,11 @@ public final class SaveWorker {
             if (write) throw new IllegalStateException("busy: Flycast home changed");
             return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
         }
+        // PPSSPP Gold can share the PSP folder's ppsspp.ini, and Foldcade doesn't update Gold.
+        if (fix == PSP && (new File("/data/data/org.ppsspp.ppssppgold").exists() || !stockMemoryStick(op.uid()))) {
+            if (write) throw new IllegalStateException("busy: Memory Stick changed");
+            return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
+        }
         File target = fix.path(pkg);
         if (write && fix.external() && !"true".equals(SaveAttributes.command(
                 "/system/bin/getprop", "ro.fuse.bpf.is_running"))) throw new IllegalStateException("fuse");
@@ -388,11 +402,19 @@ public final class SaveWorker {
             checkPrefs(fix, dest);
             StructStat old = stat(dest);
             if (old == null) throw new FileNotFoundException();
-            if (!S_ISREG(old.st_mode) || old.st_uid != op.uid()
-                    || Os.fstat(parent.fd.getFileDescriptor()).st_uid != op.uid()) throw new SecurityException();
+            // SAF creates shared PSP files as MediaProvider, in the media_rw group.
+            int owner = op.uid();
+            if (fix == PSP) {
+                StructStat folder = Os.fstat(parent.fd.getFileDescriptor());
+                if (folder.st_gid != 1023 || old.st_gid != 1023 || folder.st_uid < 10000
+                        || folder.st_uid >= 100000) throw new SecurityException();
+                owner = folder.st_uid;
+            }
+            if (!S_ISREG(old.st_mode) || old.st_nlink != 1 || old.st_uid != owner
+                    || Os.fstat(parent.fd.getFileDescriptor()).st_uid != owner) throw new SecurityException();
             try (ParcelFileDescriptor previous = open(dest, O_RDONLY)) {
                 unchanged(dest, previous);
-                if (Os.fstat(previous.getFileDescriptor()).st_uid != op.uid()) throw new SecurityException();
+                if (Os.fstat(previous.getFileDescriptor()).st_uid != owner) throw new SecurityException();
                 byte[] data;
                 try (InputStream in = new FileInputStream(previous.getFileDescriptor())) {
                     data = in.readNBytes(SettingFixes.LIMIT + 1);
@@ -457,6 +479,7 @@ public final class SaveWorker {
         try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
             boolean moved = false;
             try {
+                if (op.fix() == PSP) plan.inheritProject(file);
                 plan.apply(file);
                 try (FileOutputStream out = new FileOutputStream(file.getFileDescriptor())) {
                     out.write(edited);
@@ -474,6 +497,8 @@ public final class SaveWorker {
                 requireStopped(pkg, op.uid());
                 if (op.fix() == FLYCAST && !defaultFlycastHome(op.uid()))
                     throw new IllegalStateException("busy: Flycast home changed");
+                if (op.fix() == PSP && !stockMemoryStick(op.uid()))
+                    throw new IllegalStateException("busy: Memory Stick changed");
                 checkPrefs(op.fix(), dest);
                 unchanged(tmp, file);
                 unchanged(dest, previous);

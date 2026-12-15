@@ -45,6 +45,13 @@ record SaveAttributes(int uid, int gid, int mode, byte[] label, String project) 
         return new SaveAttributes(s.st_uid, s.st_gid, permissions,
             Os.getxattr(pinned(source), LABEL), project(parent));
     }
+    // The shared PSP folder can have a project ID without the inheritance flag.
+    // Only change the pinned, newly created temporary file. apply() verifies it.
+    void inheritProject(ParcelFileDescriptor file) throws IOException {
+        if (!project.equals(project(file))) command("/system/bin/chattr", "-p", project,
+            "/proc/" + Os.getpid() + "/fd/" + file.getFd());
+    }
+
     void apply(ParcelFileDescriptor file) throws Exception {
         FileDescriptor fd = file.getFileDescriptor();
         Os.fchown(fd, uid, gid);

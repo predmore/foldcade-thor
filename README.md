@@ -128,6 +128,19 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 | `armsx2.perGameCardOff` | `com.armsx2` and .nightly | 1891 | `ARMSX2.xml` preference `memcard.perGame=false`. Leave the generated INI alone |
 | `fractal.gamepadScreen` | `dev.dfd.fractal` | 10 | Show the GamePad on the second screen in `appSettings.json` |
 | `flycast.vmuPerGame` | `com.flycast.emulator` | 3302 | In `emu.cfg` enable Per Game VMU and turn off physical VMU storage and Auto Load State |
+| `dolphin.analyticsAsked` | `org.dolphinemu.dolphinemu` | 43134 | In Dolphin.ini, set unanswered Analytics PermissionAsked to True and Enabled to False |
+| `eden.updateChecksOff` | `dev.eden.eden_emulator` | 32873047 | In config/config.ini, set Android enable_update_checks and its `\default` marker to false |
+| `hokkaido.updateChecksOff` | `dev.lichii.android` | 34480510 | Same two Android flags in config/config.ini |
+| `ppsspp.updateCheckOff` | `org.ppsspp.ppsspp` | 120040000 | In PSP/SYSTEM/ppsspp.ini, set General CheckForNewVersion to False |
+
+From 0.12.0, launch settings require a stopped emulator even with `closeIdle`.
+Foldcade requests updater changes only for builds it installs and updates.
+The Qt pair must agree. PPSSPP must select the stock primary PSP tree through
+its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`, as
+does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since
+it can share that `ppsspp.ini`. Dolphin usage statistics the player turned on
+without answering the prompt also return `unknown` and are never changed.
+No path from an emulator file is followed.
 
 From 0.10.0, Fractal setup preserves unrelated JSON and rejects duplicate keys.
 Flycast uses its built-in home only. A custom home or VMU folder returns
@@ -150,7 +163,7 @@ A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or un
 files are never created. Unknown versions below the minimum, malformed records,
 duplicate launch modes and unknown enum values are never edited.
 
-All fixes except EX and Fractal can switch save containers. A relevant
+Only the save fixes for melonDS, DuckStation, Dolphin Slot A, RetroArch, ARMSX2 and Flycast can switch save containers. A relevant
 per-game override returns `shadowed` on status or apply. It blocks setup.
 Restore can still undo the global change and leaves the override alone.
 If a scan exceeds 10,000 files and directories, 1 MiB per file or 4 MiB total,

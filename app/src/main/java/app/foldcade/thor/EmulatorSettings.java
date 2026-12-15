@@ -93,7 +93,7 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
                     if (action == SettingJournal.Action.RESTORE && !restore)
                         throw new Failure("failed", "Restore value unavailable");
                     if (running) {
-                        if (!closeIdle) throw new Failure("busy", "Emulator is running");
+                        if (fix.launch() || !closeIdle) throw new Failure("busy", "Emulator is running");
                         AppAccess stop = AppAccess.validate(context, "app.stop", app.pkg(), null, caller);
                         worker(saves, FIX_READ, inverse, "idle");
                         running = stop.apply(root);
@@ -129,7 +129,10 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
             if (!snapshot.detail().isEmpty()) reply.putString("detail", snapshot.detail());
             reply.putBoolean("running", running);
             reply.putString("phase", journal.phase(snapshot.beforeHash()));
-            reply.putBoolean("canRestore", journal.canRestore(snapshot.beforeHash()));
+            boolean canRestore = journal.canRestore(snapshot.beforeHash());
+            if (fix == ANALYTICS && canRestore)
+                canRestore = fix.parse(snapshot.bytes()) instanceof LaunchIni ini && ini.declined();
+            reply.putBoolean("canRestore", canRestore);
             reply.putBoolean("stranded", snapshot.stranded());
             reply.putLong("version", info.getLongVersionCode());
             return reply;

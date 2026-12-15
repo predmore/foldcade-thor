@@ -46,6 +46,7 @@ final class SettingFixes {
         }
 
         boolean validInverse(int value) {
+            if (launch()) return LaunchIni.validInverse(this, value);
             return switch (format) {
                 case EX_CONFIG -> value >= -1 && value <= 3;
                 case PREFS_XML -> value == 1 || (this == MELON && (value == -1 || value == PrefsXml.EMPTY_MAP));
@@ -74,9 +75,11 @@ final class SettingFixes {
         boolean right(Config config) {
             return config.value() == target || SettingsIni.alternate(this, config.value());
         }
+        boolean launch() { return this == ANALYTICS || this == EDEN || this == HOKKAIDO || this == PSP; }
         boolean external() { return format == Format.INI || format == Format.CFG; }
         File path(String pkg) {
             if (!packages.contains(pkg)) throw new SecurityException();
+            if (this == PSP) return new File("/data/media/0/PSP/SYSTEM/ppsspp.ini");
             return new File((external() ? SavePath.LOWER + "/" : "/data/data/") + pkg,
                 file.replace("<pkg>", pkg));
         }
@@ -101,7 +104,21 @@ final class SettingFixes {
     static final Fix FLYCAST = new Fix("flycast.vmuPerGame", List.of("com.flycast.emulator"),
         "files/emu.cfg", Format.INI, 3302,
         List.of("config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState"), 0, 0);
-    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST);
+    static final Fix ANALYTICS = new Fix("dolphin.analyticsAsked", DOLPHIN.packages(), DOLPHIN.file(),
+        Format.INI, DOLPHIN.minVersionCode(), List.of("Analytics.PermissionAsked", "Analytics.Enabled"), 0, 0);
+    private static final List<String> CHECKS = List.of("Android.enable_update_checks", "Android.enable_update_checks\\default");
+    static final Fix EDEN = new Fix("eden.updateChecksOff", List.of("dev.eden.eden_emulator"),
+        "files/config/config.ini", Format.INI, 32873047, CHECKS, 0, 0);
+    static final Fix HOKKAIDO = new Fix("hokkaido.updateChecksOff", List.of("dev.lichii.android"),
+        "files/config/config.ini", Format.INI, 34480510, CHECKS, 0, 0);
+    static final Fix PSP = new Fix("ppsspp.updateCheckOff", List.of("org.ppsspp.ppsspp"),
+        "PSP/SYSTEM/ppsspp.ini", Format.INI, 120040000, List.of("General.CheckForNewVersion"), 0, 0);
+    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP);
+
+    // Only the stock shared PSP tree. A copied INI does not prove which Memory Stick is active.
+    static boolean stockStick(String selection) {
+        return selection.equals("content://com.android.externalstorage.documents/tree/primary%3APSP/document/primary%3APSP");
+    }
 
     static Fix find(String id, String pkg) {
         for (Fix fix : ALL) if (fix.id.equals(id) && pkg != null && fix.packages.contains(pkg)) return fix;
