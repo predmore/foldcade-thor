@@ -142,9 +142,7 @@ public final class SaveWorker {
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
         if (path.rule() == SaveRules.M64) {
-            // The catalog's AE 246 predates the package-local process name.
-            playing |= processAlive(pkg + ":EmulationProcess")
-                || pkg.equals("org.mupen64plusae.v3.alpha") && processAlive("paulscode.android.mupen64plusae.GameActivity");
+            playing |= mupenRunning(pkg, SaveWorker::processAlive);
         }
         int uid;
         try (Dir folder = Dir.walk((path.appdata() ? "/data/data" : SavePath.LOWER) + "/" + pkg)) {
@@ -169,6 +167,10 @@ public final class SaveWorker {
     }
     private void checkDeadline() {
         if (System.nanoTime() > deadline) throw new IllegalStateException("busy: the save write took too long");
+    }
+    static boolean mupenRunning(String pkg, java.util.function.Predicate<String> alive) {
+        // Older builds (including AE 246) used a shared process name.
+        return alive.test(pkg + ":EmulationProcess") || alive.test("paulscode.android.mupen64plusae.GameActivity");
     }
     static boolean processAlive(String name) {
         File[] procs = new File("/proc").listFiles();

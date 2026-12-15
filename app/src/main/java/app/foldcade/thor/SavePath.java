@@ -58,13 +58,17 @@ record SavePath(String root, String path) {
                 String rel = path.substring(prefix.isEmpty() ? 0 : prefix.length() + 1);
                 if (APPDATA.equals(root) && rule != M64) {
                     if (!rel.equals(privateFile(rule, pkg))) throw new SecurityException("Outside private settings");
-                } else if (!rel.equals(MARKERS.get(pkg))) validate(rule, rel);
+                } else if (!rel.equals(MARKERS.get(pkg))) validate(rule, pkg, rel);
             }
         }
     }
-    private static void validate(Rule rule, String rel) {
+    private static void validate(Rule rule, String pkg, String rel) {
         // A unit's contents belong to the game. Only reserve names through the unit itself.
         String[] parts = rel.split("/");
+        // AE 246 strips only slashes from the header. checkName still applies to every segment.
+        if (rule == M64 && !pkg.equals("org.mupen64plusae.v3.alpha") && parts.length >= 2
+                && segment("{n64Game}", parts[1]) && parts[1].matches(".*[*?|<>\":].*"))
+            throw new SecurityException("Invalid FZ header");
         int depth = parts.length;
         for (Unit unit : rule.units()) {
             if (match(unit.pattern(), rel) == Match.BELOW) {
@@ -143,8 +147,8 @@ record SavePath(String root, String path) {
             case "{vmuA1}" -> name.matches("[^ /\\\\:*?|<>\"]{1,10}_vmu_save_A1[.]bin")
                 && name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 10 + "_vmu_save_A1.bin".length();
             case "{n64Save}" -> name.matches(".+[.](eep|sra|fla|mpk)");
-            // GamePrefs.getGameDataPath uses a sanitized header, country symbol and MD5.
-            case "{n64Game}" -> name.matches("(?:[^*?|<>\":]* (?:[(](?:Unknown|Demo|Beta|JU|JK|[GUFIJKSAE])[)]|[A-Z]) )?[a-fA-F0-9]{32}");
+            // GamePrefs.getGameDataPath uses a header, country symbol and MD5.
+            case "{n64Game}" -> name.matches("(?:.* (?:[(](?:Unknown|Demo|Beta|JU|JK|[GUFIJKSAE])[)]|[A-Z]) )?[a-fA-F0-9]{32}");
             case "{reg}" -> name.matches("USA|EUR|JAP");
             case "{uuid}" -> name.matches("[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");
             default -> token.startsWith("*.") ? name.toLowerCase(Locale.ROOT).endsWith(token.substring(1)) : name.equals(token);

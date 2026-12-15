@@ -66,6 +66,10 @@ public class AppDataTest {
                     assertFalse(dir.writable());
                     assertFalse(dir.readable());
                     assertThrows(SecurityException.class, () -> new Request(Op.DELETE, dir, ""));
+                    if (dir.equals(folder)) {
+                        assertThrows(SecurityException.class, () -> dir.child("Game.eep"));
+                        continue;
+                    }
                     for (String ext : List.of("eep", "sra", "fla", "mpk")) {
                         SavePath save = dir.child("Game (USA)." + ext);
                         assertEquals(save, save.unit());
@@ -84,6 +88,12 @@ public class AppDataTest {
                     }
                 }
             }
+            String legacy = "GAME: TEST? (U) " + hash;
+            if (pkg.equals("org.mupen64plusae.v3.alpha"))
+                assertTrue(data.child(legacy).child("SramData").child("Game.eep").writable());
+            else assertThrows(SecurityException.class, () -> data.child(legacy));
+            assertThrows(SecurityException.class, () -> data.child("bad/" + legacy));
+            assertThrows(SecurityException.class, () -> data.child("bad\\" + legacy));
             for (String rel : List.of("databases", "lib", "code_cache", "shared_prefs/other.xml",
                     "shared_prefs/" + pkg + "_preferences.xml.bak", "files/config", "files/private.eep",
                     "files/GameData/.eep", "files/GameData/game.sav", "files/GameData/Game.eep.bak",
@@ -98,6 +108,9 @@ public class AppDataTest {
     @Test public void mupenGameActivityOrAnOpenSaveBlocksWrites() {
         for (String pkg : SaveRules.M64.packages()) {
             SavePath base = SavePath.base(pkg);
+            assertTrue(SaveWorker.mupenRunning(pkg, (pkg + ":EmulationProcess")::equals));
+            assertTrue(SaveWorker.mupenRunning(pkg, "paulscode.android.mupen64plusae.GameActivity"::equals));
+            assertFalse(SaveWorker.mupenRunning(pkg, "other:EmulationProcess"::equals));
             String component = pkg + "/paulscode.android.mupen64plusae.game.GameActivity";
             String dump = "ActivityRecord{abc u0 " + component + " t42}";
             boolean playing = base.rule().activities().stream()
@@ -111,7 +124,7 @@ public class AppDataTest {
         }
     }
 
-    @Test public void mupenOnlyReturnsTheLayoutBoolean() throws Exception {
+    @Test public void mupenOnlyReturnsValidatedLayoutAndStoragePreferences() throws Exception {
         for (String pkg : SaveRules.M64.packages()) {
             SavePath prefs = SavePath.parse("appdata:" + pkg + "/shared_prefs/" + pkg + "_preferences.xml");
             assertTrue(prefs.settings());
@@ -122,6 +135,26 @@ public class AppDataTest {
             assertEquals("<map>" + flag + "</map>", filtered(prefs,
                 "<map token=\"private\"><string name=\"other\">hidden</string>" + flag
                 + "<set name=\"password\">" + flag + "</set></map>"));
+            String type = "<string name=\"gameDataStorageType\">external</string>";
+            String path = "<string name=\"gameDataStoragePath\">/sdcard/M64Plus</string>";
+            for (String location : List.of("/sdcard/M64Plus", "file:///storage/emulated/0/M64Plus",
+                    "content://com.android.externalstorage.documents/tree/primary%3AMy%20Games",
+                    "/storage/1234-5678/Games &amp; Saves")) {
+                String expected = type + flag + path.replace("/sdcard/M64Plus", location);
+                assertEquals("<map>" + expected + "</map>", filtered(prefs,
+                    "<map><set name=\"private\">" + type + path + "</set>" + expected
+                    + "<string name=\"pathGameSaves\">hidden</string></map>"));
+            }
+            String internal = "<map>" + type.replace("external", "internal") + "</map>";
+            assertEquals(internal, filtered(prefs, internal));
+            for (String bad : List.of("relative", "https://host/path", "file://host/path", "file:opaque",
+                    "content://provider/document/id", "content://user@provider/tree/id",
+                    "content://provider/tree/id?token=value", "file:///sdcard/%2e%2e/test", "/foo&#10;bar"))
+                assertThrows(IOException.class, () -> filtered(prefs,
+                    "<map>" + path.replace("/sdcard/M64Plus", bad) + "</map>"));
+            for (String bad : List.of(type + type, path + path, type.replace("external", "EXTERNAL"),
+                    type.replace("external", "<string>external</string>"), flag.replace("useFlatGameDataPath", "gameDataStoragePath")))
+                assertThrows(IOException.class, () -> filtered(prefs, "<map>" + bad + "</map>"));
             assertEquals("<map></map>", filtered(prefs, "<map/>"));
             for (String bad : List.of("<!DOCTYPE map><map/>", "<map>" + flag + flag + "</map>",
                     "<map>" + flag.replace("true", "secret") + "</map>"))

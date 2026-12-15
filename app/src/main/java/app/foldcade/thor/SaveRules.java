@@ -48,7 +48,6 @@ final class SaveRules {
             "org.mupen64plusae.v3.fzurita.amazon", "org.mupen64plusae.v3.alpha"),
         "files", of(), of(), of(),
         of(new Unit("GameData/{n64Save}", Kind.FILE),
-            new Unit("GameData/{n64Game}/{n64Save}", Kind.FILE),
             new Unit("GameData/{n64Game}/SramData/{n64Save}", Kind.FILE)),
         of("GameData", "GameData/{n64Game}", "GameData/{n64Game}/SramData"), of(), of(),
         of("paulscode.android.mupen64plusae.game.GameActivity"), DEFAULT);

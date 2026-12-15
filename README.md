@@ -216,14 +216,27 @@ unchanged. RetroArch exposes only `files/retroarch.cfg` in `android-data`,
 with credential lines, streaming keys and achievement settings removed.
 These reads are limited to 1 MiB.
 
-M64Plus FZ (including Pro and Amazon) and AE use private `files/GameData`.
-Only `.eep`, `.sra`, `.fla` and `.mpk` files can be read or written, directly
-in GameData (flat mode), in a game folder or in its `SramData` subfolder.
+For M64Plus FZ (including Pro and Amazon) and AE, read the default preferences
+before syncing. The filtered XML exposes only `gameDataStorageType`,
+`gameDataStoragePath` and `useFlatGameDataPath` (absent means false).
+
+- For `internal`, sync private `files/GameData`. FZ defaults to internal when
+  the mode is absent.
+- For `external`, sync `GameData` under the shared folder named by
+  `gameDataStoragePath` (absolute path, file URI or content tree URI).
+  Current AE defaults to external and initializes the folder to
+  `/sdcard/M64Plus`. Never sync or restore the private tree in external mode.
+  The emulator deletes private saves after a successful export at shutdown
+  and skips existing private files on import at launch. A private restore
+  could overwrite newer progress on the next export.
+- If the settings cannot be read or the external folder cannot be resolved,
+  skip sync.
+
+Only `.eep`, `.sra`, `.fla` and `.mpk` files can be read or written in the
+private tree, directly in GameData (flat mode) or in `<game>/SramData`.
 Game folders use the ROM header, country symbol and MD5, or just the MD5.
-Foldcade can create these folders. The default preferences XML exposes only
-`useFlatGameDataPath` (absent means false). Use the private copy for sync.
-The emulator can import and export a separate copy at launch and shutdown.
-The game activity, core process or an open save blocks writes.
+Foldcade can create these folders. The game activity, core process or an
+open save blocks writes.
 
 ### Android/data rules
 
