@@ -22,7 +22,7 @@ android {
         minSdk = 33
         targetSdk = 35
         versionCode = code
-        versionName = "0.11.0"
+        versionName = "0.12.0"
     }
     buildFeatures { buildConfig = true }
     if (canSign) signingConfigs.create("release") {

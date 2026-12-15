@@ -25,12 +25,12 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         return fix == DUCK && value == CARDS.indexOf("PerGameFileTitle");
     }
 
-    static SettingsIni parse(Fix fix, byte[] data, String text, String overrideSection) {
+    static Config parse(Fix fix, byte[] data, String text, String overrideSection) {
         if (fix == FLYCAST && (text.startsWith("\ufeff") || text.indexOf('\r') >= 0)) return null;
         Set<String> sections = new HashSet<>(), seen = new HashSet<>();
         List<Field> fields = new ArrayList<>();
         String section = "";
-        int value = 0;
+        int value = 0, insertion = -1;
         boolean directory = false, auto = true, cardOverride = false;
         String retroDirectory = null;
         for (int pos = text.startsWith("\ufeff") ? 1 : 0; pos < text.length();) {
@@ -51,6 +51,10 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
                 if (fix == RETRO || !m.matches()) return null;
                 if (fix == FLYCAST && m.group(1).trim().equalsIgnoreCase("config")
                         && !m.group(1).equals("config")) return null;
+                if (fix == ANALYTICS && m.group(1).trim().equalsIgnoreCase("Analytics")) {
+                    if (newline < 0 || !m.group(1).equals("Analytics")) return null;
+                    insertion = pos;
+                }
                 section = m.group(1).trim().toLowerCase(Locale.ROOT);
                 if (overrideSection != null && !section.equalsIgnoreCase(overrideSection)) continue;
                 if (section.isEmpty() || !sections.add(section)) return null;
@@ -118,7 +122,11 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             Matcher m = LITERAL.matcher(raw);
             if (!m.matches()) return null;
             String literal = m.group(1);
-            if (fix == FLYCAST) {
+            if (fix.launch()) {
+                boolean qt = fix == EDEN || fix == HOKKAIDO;
+                if (!literal.equals(qt ? "true" : "True") && !literal.equals(qt ? "false" : "False")) return null;
+                if (!fix.keys().get(index).endsWith("." + key)) return null;
+            } else if (fix == FLYCAST) {
                 if (literal.equals("yes") != (index == 0)) value |= 1 << index;
             } else if (fix == RETRO) {
                 if (!literal.equals("\"true\"") && !literal.equals("\"false\"")) return null;
@@ -129,6 +137,7 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             }
             fields.add(new Field(start + from, start + from + literal.length(), index));
         }
+        if (fix.launch()) return LaunchIni.parse(fix, data, text, fields, insertion, !sections.isEmpty());
         if (auto && retroDirectory != null && !knownDirectory(retroDirectory)) return null;
         return new SettingsIni(fix, data, text, fields, value, directory, auto, retroDirectory, cardOverride);
     }

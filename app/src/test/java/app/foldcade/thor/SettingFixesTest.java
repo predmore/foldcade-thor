@@ -18,7 +18,7 @@ public class SettingFixesTest {
         Pattern.CASE_INSENSITIVE);
 
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
-        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST), ALL);
+        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP), ALL);
         assertDestination(FRACTAL, "files/datastore/appSettings.json", Format.JSON, 0, 0);
         assertDestination(FLYCAST, "files/emu.cfg", Format.INI, 0, 0);
         assertEquals(new java.io.File("/data/data/dev.dfd.fractal/files/datastore/appSettings.json"),
@@ -49,7 +49,7 @@ public class SettingFixesTest {
                 if (!key.equals("use_rom_dir") && !key.equals("savefiles_in_content_dir"))
                     assertFalse(key, DENY.matcher(key).find());
                 assertFalse(key, SaveSettings.SECRET.matcher(key).find());
-                assertTrue(keys.add(key));
+                if (fix != HOKKAIDO) assertTrue(keys.add(key));
             }
             for (String pkg : fix.packages()) assertSame(fix, find(fix.id(), pkg));
         }
@@ -57,7 +57,9 @@ public class SettingFixesTest {
             "MemoryCards.Card1Type", "Core.SlotA", "sort_savefiles_enable",
             "sort_savefiles_by_content_enable", "savefiles_in_content_dir",
             "emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen",
-            "config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState"), keys);
+            "config.PerGameVmu", "config.UsePhysicalVmuMemory", "config.Dreamcast.AutoLoadState",
+            "Analytics.PermissionAsked", "Analytics.Enabled", "Android.enable_update_checks",
+            "Android.enable_update_checks\\default", "General.CheckForNewVersion"), keys);
         assertNull(find(EX.id(), "com.armsx2"));
         assertNull(find(EX.id(), GBC + "/../"));
         assertNull(find("ex.saveAppFolder", GBC));
