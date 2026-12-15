@@ -22,7 +22,7 @@ android {
         minSdk = 33
         targetSdk = 35
         versionCode = code
-        versionName = "0.4.0"
+        versionName = "0.5.0"
     }
     buildFeatures { buildConfig = true }
     if (canSign) signingConfigs.create("release") {
@@ -53,4 +53,7 @@ tasks.configureEach {
         }
     }
 }
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

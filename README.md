@@ -76,6 +76,48 @@ Status and stop also exclude the authenticated caller. Invalid targets return
 `bad_request`. The debug app check stops StickCal and grants file access to
 signed debug Foldcade. Open StickCal first.
 
+## Emulator settings
+
+From 0.5.0, the device authority advertises `settings` with root on Android user
+0 when a supported emulator is installed and enabled. `settingFixes` (String[])
+lists each fix with at least one eligible version. Older hosts can ignore both.
+
+| Fix ID | Packages under `com.explusalpha.` | Minimum versionCode | Only change |
+| --- | --- | --- | --- |
+| `ex.launchNoState` | GbaEmu, GbcEmu, NesEmu, Snes9xPlus, MdEmu | 16010585 | Private `files/config`, EX v2 record 98 → 1 (Main Slot (No State)) |
+
+All three calls take the fix ID as `arg` and the exact package as string extra
+`package`. No caller-supplied paths, keys or values are accepted.
+
+- `settings.status` reads without changing the emulator.
+- `settings.apply` sets the option once at launch, or records that it was
+  already right. A later change is the player's choice. Only an explicit
+  setup request should pass `again=true`.
+- `settings.restore` puts back the value replaced by the latest setup,
+  removing the record if it was absent. If the player already changed it,
+  restore leaves it alone.
+
+A successful reply has `ok=true`, `state` (right, wrong, missing or unknown),
+`running`, `phase` (none, kept, applied, restored or failed), `canRestore`,
+`stranded` (always false for EX) and `version` (long versionCode). Missing
+files are never created. Unknown versions below the minimum, malformed records,
+duplicate launch modes and unknown enum values are never edited.
+
+Writes require every process to be gone. Apply and restore may pass
+`closeIdle=true` to stop a cached process only after confirming there is no
+activity, including a paused game. Otherwise a running emulator blocks writes
+with `busy`. Both flags default to false. The save worker rechecks processes,
+content and identity before atomic rename. It preserves owner, group, mode,
+SELinux label and project ID. Private files are limited to 1 MiB. A pending
+preferences `.xml.bak` blocks preference edits.
+
+The plugin keeps a journal per fix, package and first install time, the full
+original and up to three recent pre-reapply copies in private no-backup
+storage. Foldcade never receives their contents. Updates keep the journal.
+A reinstall or a missing config (for example after Clear storage) resets
+the journal and backups. The next launch with a config can run setup again.
+Uninstalling the plugin removes backups and the option to restore.
+
 ## Emulator saves
 
 With root granted, protocol 1 advertises `saves` when at least one enabled
@@ -121,7 +163,7 @@ its contents. Only explicit parent folders can be created on the way to it.
 Outside save units, drivers, caches, libraries, cheats, patches, mods, shaders, textures,
 resources, databases, private preferences and log contents stay hidden.
 Inside a unit, these names can be game data and are preserved.
-Settings are read-only. The marked INI settings omit credential lines and
+Settings exposed as documents are read-only. The marked INI settings omit credential lines and
 achievement sections. Filtered settings have a 1 MiB limit. JSON and YAML
 with potential credentials are refused as a whole. Create-only targets publish on first close and
 cannot be overwritten, renamed or deleted.
@@ -261,7 +303,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.4.0 in `app/build.gradle.kts`.
+`versionName` is 0.5.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

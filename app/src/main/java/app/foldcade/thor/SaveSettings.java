@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 /** Only for the external settings files marked in SaveRules. Never fall back to raw bytes. */
 final class SaveSettings {
-    private static final Pattern SECRET = Pattern.compile("token|passw|secret|cookie|session|api_?key|username",
+    static final Pattern SECRET = Pattern.compile("token|passw|secret|cookie|session|api_?key|username",
         Pattern.CASE_INSENSITIVE);
     private static final Pattern PRIVATE = Pattern.compile("(?i)\\[\\s*(?:Cheevos|Achievements|RetroAchievements)\\s*]");
     static byte[] read(InputStream in, String source) throws IOException {

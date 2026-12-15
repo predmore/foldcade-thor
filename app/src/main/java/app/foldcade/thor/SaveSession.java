@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 
 /** Owned by the device executor. Only the installed APK path ever enters a shell command. */
 final class SaveSession {
-    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES }
+    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE }
     record Entry(SavePath path, boolean directory, long size, long modified) {
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(path.id()); out.writeBoolean(directory); out.writeLong(size); out.writeLong(modified);
@@ -60,11 +60,14 @@ final class SaveSession {
             return new Request(Op.valueOf(in.readUTF()), SavePath.parse(in.readUTF()), in.readUTF());
         }
     }
-    record Reply(List<Entry> entries, SaveBusy busy) {
+    record Reply(List<Entry> entries, SaveBusy busy, SettingFixes.Snapshot snapshot) {
+        Reply(List<Entry> entries, SaveBusy busy) { this(entries, busy, null); }
         void send(DataOutputStream out) throws IOException {
             out.writeUTF("");
             out.writeInt(entries.size());
             for (Entry e : entries) e.send(out);
+            out.writeBoolean(snapshot != null);
+            if (snapshot != null) snapshot.send(out);
             out.writeBoolean(busy != null);
             if (busy != null) {
                 out.writeBoolean(busy.running()); out.writeUTF(busy.title() == null ? "" : busy.title());
@@ -75,6 +78,7 @@ final class SaveSession {
         static Reply receive(DataInputStream in) throws IOException {
             List<Entry> entries = new ArrayList<>();
             for (int i = in.readInt(); i > 0; i--) entries.add(Entry.receive(in));
+            SettingFixes.Snapshot snapshot = in.readBoolean() ? SettingFixes.Snapshot.receive(in) : null;
             SaveBusy busy = null;
             if (in.readBoolean()) {
                 boolean running = in.readBoolean();
@@ -82,7 +86,7 @@ final class SaveSession {
                 busy = new SaveBusy(running, title.isEmpty() ? null : title, in.readBoolean(), in.readBoolean(),
                     in.readBoolean(), in.readBoolean(), in.readBoolean());
             }
-            return new Reply(entries, busy);
+            return new Reply(entries, busy, snapshot);
         }
     }
     /** The path isn't on disk. Providers report it as FileNotFoundException, as callers expect. */
