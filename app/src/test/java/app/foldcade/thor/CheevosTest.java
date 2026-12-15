@@ -351,4 +351,39 @@ public class CheevosTest {
         assertThrows(Invalid.class, () -> decode(PPSSPP, new JSONArray(raw)));
         assertEquals(1, decode(DOLPHIN, new JSONArray(leaked.replace("TheirTheirTheir1", ""))).size());
     }
+
+    /** A restore that finds the settings unreadable fails, and keeps the record: the host then keeps the account. */
+    @Test public void anUnreadableRestoreKeepsTheRecord() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("cheevos").toFile();
+        List<FilePlan> plan = apply(RETROARCH, files("cfg", ""), USER, TOKEN).plan();
+        java.io.File file = new java.io.File(root, "cheevos/com.retroarch.aarch64/1/journal.json");
+        assertTrue(file.getParentFile().mkdirs());
+        java.nio.file.Files.write(file.toPath(), b(new org.json.JSONObject().put("user", USER).put("plan", encode(plan)).toString()));
+        CheevosSignIn.Journal journal = new CheevosSignIn.Journal(root, "com.retroarch.aarch64", 1, RETROARCH);
+        assertTrue(CheevosSignIn.mine(journal, USER));
+        Failure failed = assertThrows(Failure.class, () -> CheevosSignIn.nothingToRestore(journal, Account.UNKNOWN));
+        assertEquals("failed", failed.code);
+        assertTrue(CheevosSignIn.mine(new CheevosSignIn.Journal(root, "com.retroarch.aarch64", 1, RETROARCH), USER));
+        // Readable, with nothing of Foldcade's left: the player changed it all, so the record goes.
+        CheevosSignIn.nothingToRestore(journal, Account.SIGNED_OUT);
+        assertFalse(CheevosSignIn.mine(new CheevosSignIn.Journal(root, "com.retroarch.aarch64", 1, RETROARCH), USER));
+    }
+
+    /** A journal from an earlier build that held a token is refused, and deleted, never kept on disk. */
+    @Test public void aRefusedJournalIsDeleted() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("cheevos").toFile();
+        java.io.File file = new java.io.File(root, "cheevos/org.dolphinemu.dolphinemu/1/journal.json");
+        assertTrue(file.getParentFile().mkdirs());
+        String leaked = "{\"user\":\"" + USER + "\",\"plan\":[{\"file\":\"ini\",\"created\":false,\"section\":false,"
+            + "\"newline\":false,\"keys\":[{\"name\":\"ApiToken\",\"before\":\"TheirTheirTheir1\",\"after\":\""
+            + sha(TOKEN) + "\"}]}]}";
+        java.nio.file.Files.write(file.toPath(), b(leaked));
+        CheevosSignIn.Journal journal = new CheevosSignIn.Journal(root, "org.dolphinemu.dolphinemu", 1, DOLPHIN);
+        assertFalse(journal.has());
+        assertFalse(file.exists());
+        // A damaged file that can't even be parsed is only ignored: it may be a read that failed.
+        java.nio.file.Files.write(file.toPath(), b("{"));
+        assertFalse(new CheevosSignIn.Journal(root, "org.dolphinemu.dolphinemu", 1, DOLPHIN).has());
+        assertTrue(file.exists());
+    }
 }

@@ -217,7 +217,9 @@ that `user` too, or none.
   never undone. It takes back the copy of the username ARMSX2 makes in
   `PCSX2-Android.ini` the same way, and deletes a file it created once it's
   empty. Nothing is restored while another account is signed in, or while the
-  emulator holds a token of its own.
+  emulator holds a token of its own. Its reply has `signedInByFoldcade` false
+  once nothing of `user`'s is left to undo. Settings it can no longer read fail
+  the call with `failed` and keep the journal, so the sign-in stays.
 
 When the player signs in to another account in the emulator, or gets a token of
 their own there, even for the same username, the sign-in is theirs. The plugin
@@ -230,7 +232,8 @@ A reply has these fields:
   - `signedOut`: no token. PPSSPP keeps the username when it signs out.
   - `missing`: before the emulator writes its settings.
   - `unknown`: a token with no username that the journal can't prove is the
-    plugin's, or a layout the plugin doesn't edit.
+    plugin's, a layout the plugin doesn't edit, or files the journal can no
+    longer be checked against.
 - `user`: the username the emulator holds, whenever it has one. It's never a token.
 - `running` and `changed`.
 - `signedInByFoldcade`: the journal holds a sign-in for `user`.
@@ -253,7 +256,9 @@ emulator runs. Replacements keep the owner, group, mode, SELinux label and
 project ID. A created file takes these from a sibling the emulator wrote
 (`ppsspp.ini`, `PCSX2-Android.ini`) and appears with `link(2)`, so it never
 replaces a file. The journal keeps the username and each replaced value per
-package and install, in private no-backup storage. A reinstall resets it.
+package and install, in private no-backup storage. A reinstall resets it. A
+journal the plugin refuses, such as one from an earlier build that held a token,
+is deleted.
 Debug builds add status, apply and restore buttons that act as signed debug
 Foldcade with the fake account `FoldcadeQA`.
 

@@ -178,6 +178,12 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                     plan = Cheevos.decode(target, json.getJSONArray("plan"));
                     if (!Cheevos.validUser(user)) throw new Cheevos.Invalid();
                 }
+            } catch (Cheevos.Invalid refused) {
+                // Read whole, but refused, such as a plan from an earlier build that held a token. It's never usable,
+                // and may hold a secret, so it goes.
+                user = null;
+                plan = List.of();
+                file.delete();
             } catch (Exception unreadable) {
                 // A damaged record can't undo anything safely. Never guess.
                 user = null;
@@ -252,7 +258,9 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                     // What a restore would now undo, as Foldcade reads it back.
                     seen = status(saves, journal);
                 }
-            } else if (method.equals(RESTORE) && mine(journal, user) && seen.restorable) {
+            } else if (method.equals(RESTORE) && mine(journal, user) && !seen.restorable) {
+                nothingToRestore(journal, seen.state);
+            } else if (method.equals(RESTORE) && mine(journal, user)) {
                 if (running) throw new Failure("busy", "Emulator is running");
                 requireSameInstall();
                 seen = worker(saves, Mode.RESTORE, user, journal.user, null, seen.hashes, journal.plan);
@@ -266,7 +274,8 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
             if (!seen.user.isEmpty()) reply.putString("user", seen.user);
             reply.putBoolean("running", running);
             reply.putBoolean("changed", changed);
-            // Foldcade signed this emulator in for the account asking, and still can, or could, undo it.
+            // Foldcade signed this emulator in for the account asking, and still can, or could, undo it. After a
+            // restore it's always false: the host forgets the account only on that.
             reply.putBoolean("signedInByFoldcade", mine(journal, user));
             reply.putBoolean("canRestore", mine(journal, user) && seen.restorable);
             reply.putLong("version", info.getLongVersionCode());
@@ -286,6 +295,17 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
     private Seen status(SaveSession saves, Journal journal) throws Exception {
         return worker(saves, Mode.STATUS, user, journal.has() ? journal.user : null, null, null,
             journal.has() ? journal.plan : null);
+    }
+
+    /**
+     * A restore with nothing it can undo. Settings that turned unreadable since the host's own status fail it,
+     * so the record and the player's sign-in both stay. Readable ones mean the player changed everything Foldcade
+     * wrote, in the emulator: the record goes, and that account has nothing left here to sign out.
+     */
+    static void nothingToRestore(Journal journal, String state) throws Exception {
+        if (!Cheevos.Account.SIGNED_IN.equals(state) && !Cheevos.Account.SIGNED_OUT.equals(state)
+                && !Cheevos.Account.MISSING.equals(state)) throw new Failure("failed", "Sign-in settings unreadable");
+        journal.save(journal.user, List.of());
     }
 
     /** The journal is [user]'s: Alice's sign-ins are never undone by Bob, signed in to Foldcade since. */

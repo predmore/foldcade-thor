@@ -1176,12 +1176,14 @@ public final class SaveWorker {
         switch (wire.mode()) {
             case STATUS -> {
                 boolean restorable = false, theirs = false;
+                String state = account.state();
                 if (wire.plan() != null) {
                     try { restorable = Cheevos.restore(target, read.files(), wire.owner(), wire.user(), ours).changes(); }
-                    catch (Cheevos.Invalid ignored) { }
+                    // What Foldcade wrote can't be found to undo: unknown, never "nothing to undo".
+                    catch (Cheevos.Invalid unreadable) { state = Cheevos.Account.UNKNOWN; }
                     theirs = Cheevos.theirs(target, read.files(), wire.owner(), ours);
                 }
-                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), null,
+                return seen(new CheevosSignIn.Seen(state, account.user(), account.token(), read.hashes(), null,
                     restorable, theirs));
             }
             case PLAN -> {
