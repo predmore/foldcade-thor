@@ -91,6 +91,38 @@ public class AppDataTest {
         }
     }
 
+    @Test public void credentialWordsInFolderNamesSurvive() throws Exception {
+        SavePath cfg = SavePath.base("com.retroarch").child("retroarch.cfg");
+        SavePath stick = SavePath.parse("appdata:org.ppsspp.ppsspp/files/memstick_dir.txt");
+        for (String folder : List.of("username", "session", "token", "secret", "password", "cookie", "token=local")) {
+            String path = "/storage/emulated/0/" + folder + "/saves";
+            String settings = "savefile_directory = \"" + path + "\"\nsavestate_directory=" + path
+                + "\nDirectory = " + path + "\n";
+            assertEquals(settings, filtered(cfg, settings));
+            assertEquals(path, filtered(stick, path));
+            String xml = "<map><string name=\"sram_dir\">" + path + "</string></map>";
+            assertEquals(xml, filtered(PREFS, xml));
+        }
+    }
+
+    @Test public void onlyCrAndLfEndPrivateSettings() throws Exception {
+        SavePath cfg = SavePath.base("com.retroarch").child("retroarch.cfg");
+        String dirty = "\"Token\" = a\u2028hidden\rpassword=b\u2029hidden\r\nsession=c\u0085hidden\n"
+            + "savefile_directory=/saves\u2028here\n";
+        assertEquals("savefile_directory=/saves\u2028here\n", filtered(cfg, dirty));
+    }
+
+    @Test public void urlsWithCredentialsAreRemoved() throws Exception {
+        SavePath cfg = SavePath.base("com.retroarch").child("retroarch.cfg");
+        String clean = "ai_service_url = \"https://example.org/session?lang=en\"\n";
+        String dirty = "ai_service_url = \"https://example.org/?api_key=private\"\n"
+            + "other_url=https://example.org/?lang=en&TOKEN=private\n"
+            + "other_url=https://example.org/?password=private\n"
+            + "other_url=https://example.org/?session_id=private\n"
+            + "other_url=https://user:private@example.org/\n";
+        assertEquals(clean, filtered(cfg, dirty + clean));
+    }
+
     @Test public void rawFilesStayIntactAndAllFormatsAreBounded() throws Exception {
         SavePath config = SavePath.parse("appdata:com.explusalpha.GbcEmu/files/config");
         SavePath stick = SavePath.parse("appdata:org.ppsspp.ppsspp/files/memstick_dir.txt");
