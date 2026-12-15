@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
         text("2  Open Foldcade › Settings › Plugins › Foldcade Thor and turn on “Control this device”.", 16, "#B5C2BA", 18);
         text("Controls appear in Foldcade when the required thor-features modules are installed and active.", 14, "#8F9F94", 24);
         if (BuildConfig.DEBUG) {
+            installCheck();
             settingCheck("Check EX settings", "settings.status");
             settingCheck("Apply GBC.emu launch mode (close if idle)", "settings.apply");
             settingCheck("Restore GBC.emu launch mode (close if idle)", "settings.restore");
@@ -60,6 +61,39 @@ public final class MainActivity extends Activity {
         }
         refresh(false);
     }
+    private void installCheck() {
+        Button button = new Button(this);
+        button.setText("Install QA dummy APK");
+        button.setAllCaps(false);
+        content.addView(button);
+        button.setOnClickListener(view -> {
+            button.setEnabled(false);
+            new Thread(() -> {
+                String caller = "app.foldcade.debug";
+                String report;
+                try {
+                    if (!CallerAuth.allowed(this, caller, null)) throw new SecurityException("Missing signed debug Foldcade");
+                    Bundle extras = new Bundle();
+                    extras.putString("package", "app.foldcade.thor.qa.dummy");
+                    extras.putString("sha256", new String(java.nio.file.Files.readAllBytes(
+                        new java.io.File(getFilesDir(), "qa.sha256").toPath()), java.nio.charset.StandardCharsets.US_ASCII).trim());
+                    extras.putParcelable("apk", android.os.ParcelFileDescriptor.open(
+                        new java.io.File(getFilesDir(), "qa.apk"), android.os.ParcelFileDescriptor.MODE_READ_ONLY));
+                    AppInstall install = AppInstall.prepare(this, null, extras, caller);
+                    Bundle reply = controller.submitInstall(install).get();
+                    report = reply.getBoolean("ok") ? "Installed version " + reply.getLong("versionCode")
+                        : reply.getString("error") + " " + reply.getString("message");
+                } catch (Failure e) { report = e.code + " " + e.getMessage(); }
+                catch (Exception e) { report = e.toString(); }
+                android.util.Log.i("FoldcadeThorQA", "Dummy install " + report);
+                String result = report;
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) { status.setText(result); button.setEnabled(true); }
+                });
+            }, "thor-install-check").start();
+        });
+    }
+
     private void settingCheck(String label, String method) {
         Button button = new Button(this);
         button.setText(label);

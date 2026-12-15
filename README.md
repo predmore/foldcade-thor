@@ -3,7 +3,7 @@
 A root device-controls plugin for [Foldcade](https://github.com/predmore/foldcade)
 on the AYN Thor. It exposes fan, stick lights, per-screen brightness, panel power
 and per-game fan settings through Foldcade device protocol 1. It also links emulator saves
-for sync and lets Foldcade manage app access and restart emulators. Foldcade does not
+for sync and lets Foldcade install verified APKs, manage app access and restart emulators. Foldcade does not
 need root. This app bundles no modules or native binaries.
 
 ## Requirements and setup
@@ -49,7 +49,7 @@ Root is first probed on an allowed `state` call or when this status page opens,
 then on refresh. After a provider restart, a valid authenticated action also probes root.
 App actions skip the full device state scan. One executor owns
 all root work; one persistent `su` shell proves UID 0, frames replies with a
-random sentinel and times out each command after ten seconds. A failed session
+random sentinel and times out commands after ten seconds (three minutes for installation). A failed session
 is retired until refresh, with UID-checked one-shot `su -c` fallback.
 
 ## App access and process checks
@@ -75,6 +75,42 @@ Third-party targets exclude system apps, updated system apps and this plugin.
 Status and stop also exclude the authenticated caller. Invalid targets return
 `bad_request`. The debug app check stops StickCal and grants file access to
 signed debug Foldcade. Open StickCal first.
+
+## Verified APK installation
+
+From 0.6.0, root adds the `install` capability. Call `app.install` off the UI
+thread with a null argument and three extras. Foldcade must first check the
+source, release age and signing key. The plugin trusts that decision on first
+install and checks that it received the exact bytes Foldcade verified.
+
+| Extra | Type | Value |
+| --- | --- | --- |
+| `package` | String | Expected Android package name |
+| `sha256` | String | 64 lowercase hex digits for the whole APK |
+| `apk` | ParcelFileDescriptor | Read-only regular file positioned at byte zero |
+
+Close the caller's descriptor after the call. No paths or URIs are accepted.
+The plugin requires space for two copies plus 64 MiB and caps input at 4 GiB.
+It hashes a private cache copy, checks the package and current signer set,
+then pipes that copy to Android for the plugin's user. The caller, this plugin,
+Magisk, system apps, updated system apps, split APKs and bundles are excluded.
+Updates require the same signing keys and an equal or higher version code.
+These checks include packages removed for this user or installed for another user.
+The temporary copy is removed on success or failure.
+
+Copying, hashing and scanning the APK run on the calling Binder thread.
+The shared device executor handles the root probe, installation and read-back.
+Other device and save calls can wait up to three minutes for `pm install` to finish.
+
+Success returns `ok=true` and `versionCode` (long) after checking the installed
+version, signers and installer of record (the authenticated Foldcade package).
+Failures return `ok=false`, `error` and `message`. Install errors include
+`bad_request`, `digest_mismatch`, `no_space`, `downgrade`, `signer_changed`,
+`no_root` and `failed`. After a timeout or failed read-back, check installed
+state before retrying. Android may have completed the install.
+
+The debug status button uses private `files/qa.apk` and `files/qa.sha256` and
+only targets `app.foldcade.thor.qa.dummy` with signed debug Foldcade present.
 
 ## Emulator settings
 
@@ -243,6 +279,7 @@ appops set --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS allow
 appops set --user <id> --uid <package> MANAGE_EXTERNAL_STORAGE allow
 ps -A -o UID,NAME                     # only the package's uid in this user counts
 am force-stop --user <id> <package>
+/system/bin/cat <private-cache-apk> | /system/bin/pm install -r -i <caller> --user <id> -S <bytes>
 fanctl get
 fanctl quiet|balanced|performance
 fanctl default                         # restore a recorded stock baseline only
@@ -303,7 +340,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.5.0 in `app/build.gradle.kts`.
+`versionName` is 0.6.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

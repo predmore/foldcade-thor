@@ -24,7 +24,13 @@ public final class FoldcadeDeviceProvider extends ContentProvider {
         // The caller decision above is complete before even constructing the root owner.
         String caller = getCallingPackage(); // Binder identity is only available on this thread.
         DeviceController controller = DeviceController.get(getContext());
-        try { return controller.submit(() -> controller.handle(method, arg, extras, caller)).get(); }
+        try {
+            if ("app.install".equals(method)) {
+                AppInstall install = AppInstall.prepare(getContext(), arg, extras, caller);
+                return controller.submitInstall(install).get();
+            }
+            return controller.submit(() -> controller.handle(method, arg, extras, caller)).get();
+        } catch (Failure e) { return DeviceController.error(e.code, e.getMessage()); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return DeviceController.error("internal", "Call interrupted"); }
         catch (Exception e) { Log.e("FoldcadeThor", "Provider call failed", e); return DeviceController.error("internal", "Device call failed"); }
     }

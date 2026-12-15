@@ -59,6 +59,21 @@ final class DeviceController {
         if (!(v instanceof Float) || !Float.isFinite((Float) v)) throw new Failure("bad_request", "level must be a finite float");
         return clamp((Float) v);
     }
+    // The queued task owns the file even if the waiting binder thread is interrupted.
+    Future<Bundle> submitInstall(AppInstall install) {
+        try {
+            return submit(() -> {
+                try (install) {
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return install.run(root);
+                } catch (Failure e) { return error(e.code, e.getMessage()); }
+            });
+        } catch (RuntimeException e) {
+            install.close();
+            throw e;
+        }
+    }
     Bundle handle(String method, String arg, Bundle extras) {
         return handle(method, arg, extras, null);
     }
@@ -179,6 +194,7 @@ final class DeviceController {
         }
         List<String> caps = new ArrayList<>();
         caps.add("apps");
+        caps.add("install");
         EmulatorSettings.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         String[] roots = available.roots();
