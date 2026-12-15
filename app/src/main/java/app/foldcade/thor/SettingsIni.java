@@ -26,6 +26,7 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
     }
 
     static SettingsIni parse(Fix fix, byte[] data, String text, String overrideSection) {
+        if (fix == FLYCAST && (text.startsWith("\ufeff") || text.indexOf('\r') >= 0)) return null;
         Set<String> sections = new HashSet<>(), seen = new HashSet<>();
         List<Field> fields = new ArrayList<>();
         String section = "";
@@ -48,6 +49,8 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             if (trimmed.startsWith("[")) {
                 Matcher m = SECTION.matcher(trimmed);
                 if (fix == RETRO || !m.matches()) return null;
+                if (fix == FLYCAST && m.group(1).trim().equalsIgnoreCase("config")
+                        && !m.group(1).equals("config")) return null;
                 section = m.group(1).trim().toLowerCase(Locale.ROOT);
                 if (overrideSection != null && !section.equalsIgnoreCase(overrideSection)) continue;
                 if (section.isEmpty() || !sections.add(section)) return null;
@@ -62,6 +65,19 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             int from = equals + 1;
             while (from < line.length() && Character.isWhitespace(line.charAt(from))) from++;
             String raw = line.substring(from);
+            if (fix == FLYCAST) {
+                // Flycast strips at most one space after '=' and treats inline comments as data.
+                String literal = line.substring(equals + 1);
+                if (literal.startsWith(" ")) literal = literal.substring(1);
+                if (section.equals("config") && key.equalsIgnoreCase("Dreamcast.VMUPath")
+                        && !literal.isEmpty() && !literal.equals("\"\"")) return null;
+                for (String name : fix.keys()) {
+                    if (key.equalsIgnoreCase(name)) cardOverride = true;
+                    if (section.equals("config") && name.equalsIgnoreCase("config." + key)
+                            && (!name.equals("config." + key) || !(literal.equals("yes") || literal.equals("no"))))
+                        return null;
+                }
+            }
             if (fix == DOLPHIN && (key.equalsIgnoreCase("GCIFolderAPath") || key.equalsIgnoreCase("MemcardAPath"))
                     && !raw.isBlank()) {
                 if (overrideSection == null) return null;
@@ -102,7 +118,9 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             Matcher m = LITERAL.matcher(raw);
             if (!m.matches()) return null;
             String literal = m.group(1);
-            if (fix == RETRO) {
+            if (fix == FLYCAST) {
+                if (literal.equals("yes") != (index == 0)) value |= 1 << index;
+            } else if (fix == RETRO) {
                 if (!literal.equals("\"true\"") && !literal.equals("\"false\"")) return null;
                 if (literal.equals("\"true\"") != (index == 0)) value |= 1 << index;
             } else {
@@ -136,11 +154,13 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         return List.of();
     }
 
+    @Override public boolean shadowed() { return cardOverride; }
+
     boolean override() { return cardOverride || !fields.isEmpty(); }
 
     @Override public byte[] restore(int inverse, int target) {
         // Each set bit is a non-default flag. Keep flags the player changed after setup.
-        return fix == RETRO ? edit(value | inverse) : Config.super.restore(inverse, target);
+        return fix == RETRO || fix == FLYCAST ? edit(value | inverse) : Config.super.restore(inverse, target);
     }
 
     public byte[] edit(int target) {
@@ -149,10 +169,12 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         for (int i = fields.size() - 1; i >= 0; i--) {
             Field field = fields.get(i);
             String replacement;
-            if (fix == RETRO) {
+            if (fix == RETRO || fix == FLYCAST) {
                 int bit = 1 << field.index;
                 if (((value ^ target) & bit) == 0) continue;
-                replacement = ((target & bit) == 0) == (field.index == 0) ? "\"true\"" : "\"false\"";
+                boolean enabled = ((target & bit) == 0) == (field.index == 0);
+                if (fix == FLYCAST) replacement = enabled ? "yes" : "no";
+                else replacement = enabled ? "\"true\"" : "\"false\"";
             } else replacement = values(fix).get(target);
             result.replace(field.start, field.end, replacement);
         }
