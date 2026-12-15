@@ -223,7 +223,7 @@ A reply has these fields:
   - `unknown`: a token with no username that the journal can't prove is the
     plugin's, or a layout the plugin doesn't edit.
 - `user`: the username the emulator holds, whenever it has one. It's never a token.
-- `running` and `changed`.
+- `changed`: whether this call wrote anything.
 - `version`. Writes refuse with `busy` while any installed variant of the
 emulator runs. Layouts the plugin doesn't edit return `unknown` and are never
 written:

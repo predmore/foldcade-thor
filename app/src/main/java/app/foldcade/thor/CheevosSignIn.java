@@ -222,7 +222,6 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
             reply.putString("state", seen.state);
             // The name the emulator holds, even signed out: it never signs in another account over it.
             if (!seen.user.isEmpty()) reply.putString("user", seen.user);
-            reply.putBoolean("running", running);
             reply.putBoolean("changed", changed);
             reply.putLong("version", info.getLongVersionCode());
             return reply;
