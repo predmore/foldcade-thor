@@ -54,7 +54,10 @@ final class SaveSession {
                 case READ -> {
                     if (!path.permits(false) || path.presenceOnly()) throw new SecurityException("Expected readable file");
                 }
-                case STAT, LIST -> { }
+                case LIST -> {
+                    if (path.appdata() && !path.permits(true)) throw new SecurityException("Expected directory");
+                }
+                case STAT -> { }
             }
         }
         void send(DataOutputStream out) throws IOException {

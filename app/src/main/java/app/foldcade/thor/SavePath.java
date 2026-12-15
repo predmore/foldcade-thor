@@ -147,7 +147,8 @@ record SavePath(String root, String path) {
             case "{vmuA1}" -> name.matches("[^ /\\\\:*?|<>\"]{1,10}_vmu_save_A1[.]bin")
                 && name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 10 + "_vmu_save_A1.bin".length();
             case "{n64Save}" -> name.matches(".+[.](eep|sra|fla|mpk)");
-            // GamePrefs.getGameDataPath uses a header, country symbol and MD5.
+            // FZ f3c381bc and AE 33bf7021 use CountryCode.toString(), e.g. 0x58 maps to (E).
+            // Keep bare letters for older folders.
             case "{n64Game}" -> name.matches("(?:.* (?:[(](?:Unknown|Demo|Beta|JU|JK|[GUFIJKSAE])[)]|[A-Z]) )?[a-fA-F0-9]{32}");
             case "{reg}" -> name.matches("USA|EUR|JAP");
             case "{uuid}" -> name.matches("[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");

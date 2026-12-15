@@ -115,7 +115,7 @@ final class PreferenceFilter extends DefaultHandler {
             if (uri.getQuery() != null || uri.getFragment() != null) return false;
             if ("content".equals(uri.getScheme())) {
                 if (uri.getRawAuthority() == null || !uri.getRawAuthority().matches("[a-zA-Z0-9._-]+")
-                        || !uri.getRawPath().matches("/tree/[^/]+")) return false;
+                        || uri.getRawPath() == null || !uri.getRawPath().matches("/tree/[^/]+")) return false;
             } else if (!"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
             path = uri.getPath();
         }
