@@ -363,6 +363,28 @@ final class Cheevos {
         return new Account(token ? Account.SIGNED_IN : Account.SIGNED_OUT, user, token);
     }
 
+    /** A token is there that [ours] doesn't prove Foldcade wrote. */
+    private static boolean playersOwnToken(Target target, Files files, List<FilePlan> ours) throws Invalid {
+        for (Spec spec : target.files) {
+            byte[] data = files.get(spec.id);
+            if (data == null || !spec.write) continue;
+            if (spec.format == Format.RAW) {
+                if (data.length > 0 && !wrote(ours, spec.id, "", new String(data, StandardCharsets.UTF_8))) return true;
+                continue;
+            }
+            Doc doc = Doc.parse(data);
+            if (doc == null) throw new Invalid();
+            Scope scope = scope(doc, spec);
+            for (Key key : spec.keys) {
+                if (key.role != Role.TOKEN) continue;
+                Hit hit = find(doc, spec, scope, key.name);
+                String value = hit == null ? "" : value(raw(doc, hit));
+                if (!value.isEmpty() && !wrote(ours, spec.id, key.name, value)) return true;
+            }
+        }
+        return false;
+    }
+
     /** Foldcade's journal says it wrote [value] to [file]'s [key]. */
     private static boolean wrote(List<FilePlan> ours, String file, String key, String value) {
         return written(ours, file, key, value) != null;
@@ -423,6 +445,9 @@ final class Cheevos {
      */
     static Result apply(Target target, Files files, String user, String token, List<FilePlan> ours) throws Invalid {
         if (!validUser(user) || !validToken(token) || !eligible(account(target, files, ours), user)) throw new Invalid();
+        // Signed in already with a token of the player's own: it's theirs, so nothing is changed, not even the switch.
+        // Every plan then holds a token entry, which is how restore notices a later sign-in of theirs.
+        if (playersOwnToken(target, files, ours)) return new Result(Map.of(), List.of());
         Map<String, byte[]> changed = new LinkedHashMap<>();
         List<FilePlan> plan = new ArrayList<>();
         for (Spec spec : target.files) {

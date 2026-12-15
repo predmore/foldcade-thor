@@ -208,7 +208,9 @@ that `user` too, or none.
 - `cheevos.apply` writes only when the emulator has no username, or the same
   one in any case. It fills in what's missing and turns achievements on. A token
   is written only where there is none, or where the journal proves the plugin
-  wrote the one there. A token the player got any other way stays. A missing
+  wrote the one there. An emulator holding a token the player got any other way
+  is theirs and isn't changed at all, so every journal entry holds a token hash
+  that shows a later sign-in of theirs. A missing
   section or key is appended. Nothing else in the file moves.
 - `cheevos.restore` undoes the applies made for `user`, key by key, only where a
   value is still what the plugin wrote. A journal kept for another account is

@@ -1148,8 +1148,9 @@ public final class SaveWorker {
             return cheevosOp(wire);
         } catch (Exception e) {
             String message = String.valueOf(e.getMessage());
-            if (e instanceof IllegalStateException && (message.startsWith("busy:") || message.equals("fuse"))) throw e;
+            // Anything after the first published file, even busy, keeps the journal: it's what undoes that file.
             if (fixPublished) throw new IllegalStateException("committed: sign-in verification failed");
+            if (e instanceof IllegalStateException && (message.startsWith("busy:") || message.equals("fuse"))) throw e;
             // Never pass on a message or trace: a request or a file here can hold a token.
             throw new IllegalStateException("Sign-in failed: " + e.getClass().getSimpleName());
         }
@@ -1287,13 +1288,16 @@ public final class SaveWorker {
                         unchanged(tmp, file);
                         unchanged(dest, previous);
                         checkDeadline();
-                        if (previous != null) Os.rename(tmp, dest);
-                        else {
-                            // Never replaces a file the emulator created meanwhile.
+                        if (previous != null) {
+                            Os.rename(tmp, dest);
+                            fixPublished = moved = true;
+                        } else {
+                            // Never replaces a file the emulator created meanwhile. Published once linked.
                             Os.link(tmp, dest);
+                            fixPublished = true;
                             Os.remove(tmp);
+                            moved = true;
                         }
-                        fixPublished = moved = true;
                         Os.fsync(parent.fd.getFileDescriptor());
                         unchanged(dest, file);
                         plan.verify(file);

@@ -92,10 +92,9 @@ public class CheevosTest {
         assertTrue(s(signed.get("ini")).contains("AchievementsEnable = True\r\n"));
         // Hardcore is never touched.
         assertTrue(s(signed.get("ini")).contains("AchievementsChallengeMode = True\r\n"));
-        // The same account with a token of its own: that token is the player's and stays. Only the switch is set.
-        Files own = roundTrip(PPSSPP, files("ini", ini.replace("AchievementsUserName = ", "AchievementsUserName = " + USER),
-            "dat", "OldOldOldOld1234"));
-        assertEquals("OldOldOldOld1234", s(own.get("dat")));
+        // The same account with a token of its own: it's the player's sign-in, and nothing changes, not even the switch.
+        assertFalse(apply(PPSSPP, files("ini", ini.replace("AchievementsUserName = ", "AchievementsUserName = " + USER),
+            "dat", "OldOldOldOld1234"), USER, TOKEN).changes());
     }
 
     @Test public void armsx2WritesOnlyTheSecretsLayer() throws Exception {
@@ -305,6 +304,23 @@ public class CheevosTest {
             applied.plan())).get("ini"));
     }
 
+    /**
+     * A token of the player's own, even with achievements off, gets nothing: had Foldcade turned the switch on, a
+     * plan with no token in it couldn't tell a later sign-in of theirs, and restore would turn achievements off on it.
+     */
+    @Test public void everyPlanHoldsTheTokenSoRestoreSeesALaterSignIn() throws Exception {
+        Files own = files("ini", "[Achievements]\nUsername = " + USER + "\nApiToken = TheirTheirTheir1\nEnabled = False\n");
+        assertFalse(apply(DOLPHIN, own, USER, TOKEN).changes());
+        for (Target target : ALL) {
+            Files empty = target == PPSSPP ? files("ini", "[Achievements]\n") : target == ARMSX2 ? files("base", "") : files(
+                target.files().get(0).id(), "");
+            boolean token = false;
+            for (FilePlan file : apply(target, empty, USER, TOKEN).plan())
+                for (KeyPlan key : file.keys()) token |= key.after().startsWith("#");
+            assertTrue(target.id(), token);
+        }
+    }
+
     /** PPSSPP's logout clears the token and keeps the name: that's signed out, still named. */
     @Test public void aNameWithoutATokenIsSignedOut() throws Exception {
         Files loggedOut = files("ini", "[Achievements]\nAchievementsUserName = " + USER + "\nAchievementsEnable = True\n");
@@ -322,8 +338,8 @@ public class CheevosTest {
     @Test public void theJournalNeverHoldsAToken() throws Exception {
         Files other = files("cfg", "cheevos_username = \"" + USER + "\"\ncheevos_token = \"TheirTheirTheir1\"\n");
         Result result = apply(RETROARCH, other, USER, TOKEN);
-        assertFalse(s(result.files().get("cfg")).contains(TOKEN));
-        assertFalse(encode(result.plan()).toString().contains("TheirTheirTheir1"));
+        assertFalse(result.changes());
+        assertTrue(result.plan().isEmpty());
         Files dat = files("ini", "[Achievements]\nAchievementsUserName = " + USER + "\n", "dat", "TheirTheirTheir1");
         assertNull(apply(PPSSPP, dat, USER, TOKEN).files().get("dat"));
         String leaked = "[{\"file\":\"ini\",\"created\":false,\"section\":false,\"newline\":false,"
