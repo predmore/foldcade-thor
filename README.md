@@ -229,8 +229,9 @@ its contents. Only explicit parent folders can be created on the way to it.
 | melonDS | `saves/*.sav` | None |
 | GBA, GBC, NES, Snes9x and MD .emu | `EmuEx/*/saves/<entry>` | None |
 
-Flycast needs Per Game VMU A1 enabled, physical VMU storage off and the
-default VMU folder. Use Flycast’s sanitized Dreamcast product number (up to
+Flycast needs Per Game VMU A1 enabled, physical VMU storage off, Auto Load
+State off (a loaded state rewrites the card from memory) and the default VMU
+folder (with a custom one, Flycast ignores the copy in `data/`). Use Flycast’s sanitized Dreamcast product number (up to
 10 bytes). Shared cards stay hidden. Unload the game to close the card before
 restoring. New cards in a 2750 folder use 0640.
 
