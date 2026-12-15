@@ -25,9 +25,10 @@ public final class SaveWorker {
             Request request;
             try { request = Request.receive(in); } catch (EOFException e) { return; }
             Reply result;
-            try { result = new SaveWorker(System.nanoTime() + DEADLINE_NANOS).execute(request); }
+            SaveWorker worker = new SaveWorker(System.nanoTime() + DEADLINE_NANOS);
+            try { result = worker.execute(request); }
             catch (Exception e) {
-                out.writeUTF(missing(e) ? MISSING + request.path().id()
+                out.writeUTF(worker.fixPublished ? "committed: settings verification failed" : missing(e) ? MISSING + request.path().id()
                     : e instanceof IllegalStateException ? e.getMessage() : "Save operation failed: " + e);
                 out.flush();
                 continue;
@@ -91,6 +92,7 @@ public final class SaveWorker {
     private static final long DEADLINE_NANOS = 20_000_000_000L;
     private final long deadline;
     private SaveWorker(long deadline) { this.deadline = deadline; }
+    private boolean fixPublished;
     private SavePath base;
     private SaveBusy game;
     private String locks;
@@ -241,10 +243,122 @@ public final class SaveWorker {
         return new Reply(result, null);
     }
 
+    private static void checkPrefs(SettingFixes.Fix fix, String dest) throws Exception {
+        if (fix.format() != SettingFixes.Format.PREFS_XML) return;
+        try { Os.lstat(dest + ".bak"); }
+        catch (ErrnoException e) {
+            if (e.errno == ENOENT) return;
+            throw e;
+        }
+        throw new IllegalStateException("busy: preferences recovery pending");
+    }
+
+    private static void requireStopped(String pkg, int uid) throws Exception {
+        String ps = SaveAttributes.command("/system/bin/ps", "-A", "-o", "UID,NAME");
+        if (AppAccess.running(ps, pkg, uid)) throw new IllegalStateException("busy: emulator running");
+    }
+
+    private static byte[] configBytes(String path) throws Exception {
+        try (ParcelFileDescriptor fd = open(path, O_RDONLY);
+             InputStream in = new FileInputStream(fd.getFileDescriptor())) {
+            return in.readNBytes(SettingFixes.LIMIT + 1);
+        }
+    }
+
+    private Reply fix(Request request) throws Exception {
+        SettingFixes.Operation op = SettingFixes.Operation.decode(request);
+        String pkg = request.path().pkg();
+        SettingFixes.Fix fix = op.fix();
+        boolean write = request.op() == Op.FIX_WRITE;
+        if (op.expected().equals("idle")) {
+            SettingFixes.requireIdle(SaveSignals.activities(), pkg);
+            return new Reply(List.of(), null);
+        }
+        // /data/data is the physical user-0 directory. /data/user/0 can be a symlink.
+        File target = new File("/data/data/" + pkg, fix.file());
+        try (Dir parent = Dir.walk(target.getParent())) {
+            String dest = parent.path + "/" + target.getName();
+            checkPrefs(fix, dest);
+            StructStat old = stat(dest);
+            if (old == null) throw new FileNotFoundException();
+            if (!S_ISREG(old.st_mode) || old.st_uid != op.uid()
+                    || Os.fstat(parent.fd.getFileDescriptor()).st_uid != op.uid()) throw new SecurityException();
+            try (ParcelFileDescriptor previous = open(dest, O_RDONLY)) {
+                unchanged(dest, previous);
+                if (Os.fstat(previous.getFileDescriptor()).st_uid != op.uid()) throw new SecurityException();
+                byte[] data;
+                try (InputStream in = new FileInputStream(previous.getFileDescriptor())) {
+                    data = in.readNBytes(SettingFixes.LIMIT + 1);
+                }
+                ExConfig config = fix.parse(data);
+                boolean apply = op.inverse() == SettingFixes.Operation.APPLY;
+                boolean right = config != null && config.value() == fix.target();
+                byte[] edited = null;
+                if (config != null) {
+                    int targetValue = apply ? fix.target() : op.inverse();
+                    edited = !apply && !right ? data : config.edit(targetValue);
+                }
+                if (!write) {
+                    SettingFixes.Snapshot result = edited == null ? SettingFixes.Snapshot.unavailable("unknown")
+                        : new SettingFixes.Snapshot(right ? "right" : "wrong", data,
+                            SettingFixes.hash(data), SettingFixes.hash(edited));
+                    return new Reply(List.of(), null, result);
+                }
+                if (edited == null || Arrays.equals(data, edited) || !SettingFixes.hash(data).equals(op.expected()))
+                    throw new IllegalStateException("busy: settings changed");
+                requireStopped(pkg, op.uid());
+                publishFix(parent, previous, dest, data, edited, pkg, op);
+                ExConfig actual = fix.parse(configBytes(dest));
+                if (actual == null || !Arrays.equals(edited, actual.data())) throw new IOException("Settings changed");
+                String hash = SettingFixes.hash(edited);
+                return new Reply(List.of(), null, new SettingFixes.Snapshot(
+                    actual.value() == fix.target() ? "right" : "wrong", edited, hash, hash));
+            }
+        } catch (Exception e) {
+            if (!write && missing(e)) return new Reply(List.of(), null, SettingFixes.Snapshot.unavailable("missing"));
+            throw e;
+        }
+    }
+
+    private void publishFix(Dir parent, ParcelFileDescriptor previous, String dest, byte[] data,
+                            byte[] edited, String pkg, SettingFixes.Operation op) throws Exception {
+        SaveAttributes plan = SaveAttributes.plan(parent.fd, previous, false);
+        plan.verify(previous);
+        String tmp = parent.path + "/.foldcade-fix-" + UUID.randomUUID() + ".tmp";
+        try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
+            boolean moved = false;
+            try {
+                plan.apply(file);
+                try (FileOutputStream out = new FileOutputStream(file.getFileDescriptor())) {
+                    out.write(edited);
+                    Os.fsync(file.getFileDescriptor());
+                }
+                if (!Arrays.equals(configBytes(tmp), edited)) throw new IOException("Settings verification failed");
+                requireStopped(pkg, op.uid());
+                plan.verify(file);
+                plan.verify(previous);
+                if (!Arrays.equals(configBytes(dest), data)) throw new IllegalStateException("busy: settings changed");
+                requireStopped(pkg, op.uid());
+                checkPrefs(op.fix(), dest);
+                unchanged(tmp, file);
+                unchanged(dest, previous);
+                checkDeadline();
+                Os.rename(tmp, dest);
+                fixPublished = moved = true;
+                Os.fsync(parent.fd.getFileDescriptor());
+                unchanged(dest, file);
+                plan.verify(file);
+            } finally {
+                if (!moved) Os.remove(tmp);
+            }
+        }
+    }
+
     private Reply execute(Request request) throws Exception {
         SavePath path = request.path();
         Op op = request.op();
         if (op == Op.BASES) return bases();
+        if (op == Op.FIX_READ || op == Op.FIX_WRITE) return fix(request);
         if (path.pkg().isEmpty()) throw new SecurityException("Virtual root");
         base = SavePath.base(path.pkg());
         String arg = request.arg();

@@ -44,10 +44,11 @@ final class DeviceController {
         Bundle b = new Bundle(); b.putBoolean("ok", true); b.putInt("protocol", 1);
         b.putString("device", "ayn-thor"); b.putString("root", root.state());
         b.putStringArray("saveRoots", new String[0]);
+        b.putStringArray("settingFixes", new String[0]);
         b.putStringArray("savePackages", new String[0]);
         b.putStringArray("capabilities", new String[0]); return b;
     }
-    private static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
+    static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
         if (b == null || !b.containsKey(key)) return fallback;
         Object value = b.get(key);
         if (!(value instanceof Boolean)) throw new Failure("bad_request", key + " must be a boolean");
@@ -67,6 +68,12 @@ final class DeviceController {
             // Parse every argument before any probe or root command.
             Fan fan = null; Lights lights = null; Panel panel = null; Screens screens = null; float brightness = 0;
             switch (method) {
+                case "settings.status", "settings.apply", "settings.restore" -> {
+                    EmulatorSettings settings = EmulatorSettings.validate(context, method, arg, extras, caller);
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return settings.run(root, saves, false);
+                }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);
                     if (!rootProbed) probeRoot(false);
@@ -172,6 +179,7 @@ final class DeviceController {
         }
         List<String> caps = new ArrayList<>();
         caps.add("apps");
+        EmulatorSettings.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         String[] roots = available.roots();
         b.putStringArray("savePackages", available.packages());
@@ -250,6 +258,36 @@ final class DeviceController {
         }
         String report = String.join("\n", result); Log.i("FoldcadeThorQA", report); return report;
     }
+    String smokeSettings(String method) {
+        if (!BuildConfig.DEBUG) return "Unavailable";
+        String caller = "app.foldcade.debug";
+        if (!CallerAuth.allowed(context, caller, null)) return "Install signed debug Foldcade first";
+        List<String> lines = new ArrayList<>();
+        Bundle state = handle("state", null, null);
+        lines.add("Fixes " + java.util.Arrays.toString(state.getStringArray("settingFixes")));
+        for (String name : List.of("GbcEmu", "GbaEmu", "Snes9xPlus")) {
+            boolean gbc = name.equals("GbcEmu");
+            if (!gbc && !method.equals("settings.status")) continue;
+            Bundle extras = new Bundle();
+            extras.putString("package", "com.explusalpha." + name);
+            String action = method;
+            if (gbc && !method.equals("settings.status")) {
+                extras.putBoolean("closeIdle", true);
+                if (method.equals("settings.apply")) extras.putBoolean("again", true);
+            } else if (name.equals("GbaEmu")) action = "settings.apply";
+            Bundle result;
+            try {
+                EmulatorSettings settings = EmulatorSettings.validate(context, action, SettingFixes.EX.id(), extras, caller);
+                requireRoot();
+                result = settings.run(root, saves, true);
+            } catch (Failure e) { result = error(e.code, e.getMessage()); }
+            lines.add(name + " " + action + " " + result);
+        }
+        String report = String.join("\n", lines);
+        Log.i("FoldcadeThorQA", report);
+        return report;
+    }
+
     String smokeApps() {
         if (!BuildConfig.DEBUG) return "Unavailable";
         String caller = "app.foldcade.debug", target = "com.thorfeatures.stickcal";
