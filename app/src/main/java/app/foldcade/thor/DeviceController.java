@@ -118,7 +118,7 @@ final class DeviceController {
                     requireRoot();
                     return settings.run(root, saves, false);
                 }
-                case CheevosSignIn.STATUS, CheevosSignIn.APPLY, CheevosSignIn.RESTORE -> {
+                case CheevosSignIn.STATUS, CheevosSignIn.APPLY -> {
                     CheevosSignIn signIn = CheevosSignIn.validate(context, method, arg, extras, caller);
                     if (!rootProbed) probeRoot(false);
                     requireRoot();
@@ -358,15 +358,17 @@ final class DeviceController {
         List<String> lines = new ArrayList<>();
         lines.add("Sign-in " + java.util.Arrays.toString(packages));
         if (packages != null) for (String pkg : packages) {
-            // As Foldcade would ask: the account it's signed in as, and the token only to sign in.
-            Bundle extras = new Bundle();
-            extras.putString("user", "FoldcadeQA");
-            if (method.equals(CheevosSignIn.APPLY)) extras.putString("token", "FoldcadeQaToken0");
+            // As Foldcade would ask: the account and token only to sign in.
+            Bundle extras = null;
+            if (method.equals(CheevosSignIn.APPLY)) {
+                extras = new Bundle();
+                extras.putString("user", "FoldcadeQA");
+                extras.putString("token", "FoldcadeQaToken0");
+            }
             Bundle reply = handle(method, pkg, extras, caller);
             lines.add(pkg + " " + method.substring("cheevos.".length()) + " " + (reply.getBoolean("ok")
                 ? reply.getString("state") + " " + reply.getString("user", "") + " changed=" + reply.getBoolean("changed")
-                    + " ours=" + reply.getBoolean("signedInByFoldcade")
-                    + " canRestore=" + reply.getBoolean("canRestore") + " running=" + reply.getBoolean("running")
+                    + " running=" + reply.getBoolean("running")
                 : reply.getString("error") + " " + reply.getString("message")));
         }
         String report = String.join("\n", lines);

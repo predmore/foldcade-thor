@@ -198,32 +198,21 @@ surface still filters credentials out.
 Hardcore and every other setting are never touched. DuckStation encrypts its
 token with a key derived from the username, so it isn't supported.
 
-All three calls take the package as `arg`. `cheevos.apply` takes exactly two
-string extras, `user` (2–20 ASCII letters and digits, as RetroAchievements
-allows) and `token` (16–31 letters and digits). `cheevos.restore` takes
-exactly one, `user`: the account signed in to Foldcade. `cheevos.status` takes
-that `user` too, or none.
+Both calls take the package as `arg`. `cheevos.status` takes no extras.
+`cheevos.apply` takes exactly two string extras, `user` (2–20 ASCII letters and
+digits, as RetroAchievements allows) and `token` (16–31 letters and digits).
 
 - `cheevos.status` reads the emulator's account.
 - `cheevos.apply` writes only when the emulator has no username, or the same
   one in any case. It fills in what's missing and turns achievements on. A token
   is written only where there is none, or where the journal proves the plugin
-  wrote the one there. An emulator holding a token the player got any other way
-  is theirs and isn't changed at all, so every journal entry holds a token hash
-  that shows a later sign-in of theirs. A missing
-  section or key is appended. Nothing else in the file moves.
-- `cheevos.restore` undoes the applies made for `user`, key by key, only where a
-  value is still what the plugin wrote. A journal kept for another account is
-  never undone. It takes back the copy of the username ARMSX2 makes in
-  `PCSX2-Android.ini` the same way, and deletes a file it created once it's
-  empty. Nothing is restored while another account is signed in, or while the
-  emulator holds a token of its own. Its reply has `signedInByFoldcade` false
-  once nothing of `user`'s is left to undo. Settings it can no longer read fail
-  the call with `failed` and keep the journal, so the sign-in stays.
+  wrote the one there, as when Foldcade's token changed. An emulator holding a
+  token the player got any other way is theirs and isn't changed at all, not
+  even the switch. A missing section or key is appended. Nothing else in the
+  file moves.
 
-When the player signs in to another account in the emulator, or gets a token of
-their own there, even for the same username, the sign-in is theirs. The plugin
-drops that emulator's journal whole, so no restore can undo part of it.
+There's no sign-out call. Signing out of Foldcade leaves each emulator signed
+in, with the player's own account, and each emulator has its own sign-out.
 
 A reply has these fields:
 - `ok`.
@@ -232,12 +221,9 @@ A reply has these fields:
   - `signedOut`: no token. PPSSPP keeps the username when it signs out.
   - `missing`: before the emulator writes its settings.
   - `unknown`: a token with no username that the journal can't prove is the
-    plugin's, a layout the plugin doesn't edit, or files the journal can no
-    longer be checked against.
+    plugin's, or a layout the plugin doesn't edit.
 - `user`: the username the emulator holds, whenever it has one. It's never a token.
 - `running` and `changed`.
-- `signedInByFoldcade`: the journal holds a sign-in for `user`.
-- `canRestore`: a restore for `user` would change something.
 - `version`. Writes refuse with `busy` while any installed variant of the
 emulator runs. Layouts the plugin doesn't edit return `unknown` and are never
 written:
@@ -247,20 +233,17 @@ written:
 - PPSSPP Gold, or a Memory Stick other than the stock one
 - an ARMSX2 `systemDir` outside shared storage
 
-The token reaches only the root worker's private pipe. Plans keep a SHA-256 in
-place of it, and the journal never holds a token's old value: the plugin only
-fills an empty token, or replaces one it wrote. Exceptions, replies and logs
-never carry it. The worker re-reads
-every file, checks it against what was read before, and refuses while an
-emulator runs. Replacements keep the owner, group, mode, SELinux label and
-project ID. A created file takes these from a sibling the emulator wrote
-(`ppsspp.ini`, `PCSX2-Android.ini`) and appears with `link(2)`, so it never
-replaces a file. The journal keeps the username and each replaced value per
-package and install, in private no-backup storage. A reinstall resets it. A
-journal the plugin refuses, such as one from an earlier build that held a token,
-is deleted.
-Debug builds add status, apply and restore buttons that act as signed debug
-Foldcade with the fake account `FoldcadeQA`.
+The token reaches only the root worker's private pipe. Exceptions, replies and
+logs never carry it. The journal keeps only a SHA-256 of each token the plugin
+wrote, per package and install, in private no-backup storage, so a refresh can
+recognise its own token. A reinstall resets it, and a journal the plugin can't
+read proves nothing. The worker re-reads every file, checks it against what was
+read before, and refuses while an emulator runs. Replacements keep the owner,
+group, mode, SELinux label and project ID. A created file takes these from a
+sibling the emulator wrote (`ppsspp.ini`, `PCSX2-Android.ini`) and appears with
+`link(2)`, so it never replaces a file.
+Debug builds add status and apply buttons that act as signed debug Foldcade
+with the fake account `FoldcadeQA`.
 
 ## Emulator settings
 

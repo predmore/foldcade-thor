@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
 import javax.xml.parsers.SAXParserFactory;
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.xml.sax.Attributes;
@@ -19,7 +18,8 @@ import org.xml.sax.helpers.DefaultHandler;
 /**
  * RetroAchievements sign-in: the complete list of files and keys, and the pure edit on their bytes.
  * Foldcade supplies only a validated username and token. Every folder, file, section and key is fixed here.
- * A token never appears in a plan, a reply or an exception message. Plans keep its SHA-256 instead.
+ * A token never appears in the journal, a reply or an exception message. The journal keeps its SHA-256 instead.
+ * There's no undo: signing out of Foldcade leaves each emulator signed in, and each has its own sign-out.
  */
 final class Cheevos {
     // RetroAchievements accepts 2-20 letters and digits (isValidUsername). Tokens are 16 letters and
@@ -46,15 +46,9 @@ final class Cheevos {
     /**
      * One file, relative to the target's root. A created file takes the owner, group, mode and label of
      * [template], a sibling the emulator wrote itself. A file with [write] false is only read at sign-in.
-     * A [mirror] file gets the username from the emulator itself, so restore takes back that copy too.
      */
     record Spec(String id, String path, Format format, String section, List<Key> keys,
-                boolean create, boolean write, String template, boolean mirror) {
-        Spec(String id, String path, Format format, String section, List<Key> keys,
-             boolean create, boolean write, String template) {
-            this(id, path, format, section, keys, create, write, template, false);
-        }
-    }
+                boolean create, boolean write, String template) {}
 
     record Target(String id, List<String> packages, long minVersionCode, Root root, List<Spec> files) {
         Spec spec(String id) {
@@ -92,7 +86,7 @@ final class Cheevos {
         List.of(new Spec("secrets", "achievements.ini", Format.INI, "Achievements", List.of(
                 user("Username"), token("Token")), true, true, "PCSX2-Android.ini"),
             new Spec("base", "PCSX2-Android.ini", Format.INI, "Achievements", List.of(user("Username")),
-                false, false, null, true)));
+                false, false, null)));
     static final List<Target> ALL = List.of(RETROARCH, PPSSPP, DOLPHIN, FLYCAST, ARMSX2);
 
     static Target find(String pkg) {
@@ -315,18 +309,15 @@ final class Cheevos {
      */
     record Account(String state, String user, boolean token) {
         static final String SIGNED_OUT = "signedOut", SIGNED_IN = "signedIn", MISSING = "missing", UNKNOWN = "unknown";
-        /** The emulator's name is [user], in any case, with or without a token. */
-        boolean is(String user) { return !this.user.isEmpty() && this.user.equalsIgnoreCase(user); }
-        boolean readable() { return state.equals(SIGNED_OUT) || state.equals(SIGNED_IN); }
     }
 
-    static Account account(Target target, Files files) { return account(target, files, List.of()); }
+    static Account account(Target target, Files files) { return account(target, files, Map.of()); }
 
     /**
      * The first username found, in file order, as the emulator resolves it. A token without a name is
      * the player's unless [ours], Foldcade's journal, proves Foldcade wrote it: then nobody can tell whose it is.
      */
-    static Account account(Target target, Files files, List<FilePlan> ours) {
+    static Account account(Target target, Files files, Map<String, String> ours) {
         String user = "";
         boolean token = false, stray = false;
         try {
@@ -364,7 +355,7 @@ final class Cheevos {
     }
 
     /** A token is there that [ours] doesn't prove Foldcade wrote. */
-    private static boolean playersOwnToken(Target target, Files files, List<FilePlan> ours) throws Invalid {
+    private static boolean playersOwnToken(Target target, Files files, Map<String, String> ours) throws Invalid {
         for (Spec spec : target.files) {
             byte[] data = files.get(spec.id);
             if (data == null || !spec.write) continue;
@@ -385,44 +376,19 @@ final class Cheevos {
         return false;
     }
 
+    // ---- The journal: the hash of each token Foldcade wrote, by file and key. Never a token. ----
+
+    /** Where [ours] keeps [file]'s [key]. PPSSPP's token file has no key name. */
+    static String slot(String file, String key) { return file + "/" + key; }
+
     /** Foldcade's journal says it wrote [value] to [file]'s [key]. */
-    private static boolean wrote(List<FilePlan> ours, String file, String key, String value) {
-        return written(ours, file, key, value) != null;
+    private static boolean wrote(Map<String, String> ours, String file, String key, String value) {
+        return ours != null && sha(value).equals(ours.get(slot(file, key)));
     }
 
-    private static KeyPlan written(List<FilePlan> ours, String file, String key, String value) {
-        if (ours == null) return null;
-        for (FilePlan plan : ours) {
-            if (!plan.file.equals(file)) continue;
-            KeyPlan entry = plan.key(key);
-            if (entry != null && matches(entry.after, value)) return entry;
-        }
-        return null;
-    }
-
-    // ---- Plans: what an apply changed, enough to undo only that ----
-
-    /**
-     * before is the raw value text, or null when the line was absent. A token's before is always empty or null:
-     * Foldcade only fills an empty token, or replaces one it wrote. after is the value written, or a token's hash.
-     */
-    record KeyPlan(String name, String before, String after) {}
-
-    record FilePlan(String file, boolean created, boolean section, boolean newline, List<KeyPlan> keys) {
-        KeyPlan key(String name) {
-            for (KeyPlan key : keys) if (key.name.equals(name)) return key;
-            return null;
-        }
-    }
-
-    /** New bytes for each file that changes (DELETE removes a file Foldcade created), and the plan. */
-    record Result(Map<String, byte[]> files, List<FilePlan> plan) {
-        static final byte[] DELETE = new byte[0];
+    /** New bytes for each file that changes, and the hash of each token written, by [slot]. */
+    record Result(Map<String, byte[]> files, Map<String, String> written) {
         boolean changes() { return !files.isEmpty(); }
-    }
-
-    private static boolean matches(String after, String current) {
-        return after.startsWith("#") ? sha(current).equals(after) : after.equalsIgnoreCase(current);
     }
 
     /** Only an emulator with no account, or with this same one, is ever signed in. */
@@ -436,273 +402,93 @@ final class Cheevos {
     }
 
     static Result apply(Target target, Files files, String user, String token) throws Invalid {
-        return apply(target, files, user, token, List.of());
+        return apply(target, files, user, token, Map.of());
     }
 
     /**
      * Fills in what's missing. A token is written only where there is none, or where [ours], Foldcade's journal,
      * proves Foldcade wrote the one there. A token the player got any other way is theirs and stays.
      */
-    static Result apply(Target target, Files files, String user, String token, List<FilePlan> ours) throws Invalid {
+    static Result apply(Target target, Files files, String user, String token, Map<String, String> ours) throws Invalid {
         if (!validUser(user) || !validToken(token) || !eligible(account(target, files, ours), user)) throw new Invalid();
         // Signed in already with a token of the player's own: it's theirs, so nothing is changed, not even the switch.
-        // Every plan then holds a token entry, which is how restore notices a later sign-in of theirs.
-        if (playersOwnToken(target, files, ours)) return new Result(Map.of(), List.of());
+        if (playersOwnToken(target, files, ours)) return new Result(Map.of(), Map.of());
         Map<String, byte[]> changed = new LinkedHashMap<>();
-        List<FilePlan> plan = new ArrayList<>();
+        Map<String, String> written = new LinkedHashMap<>();
         for (Spec spec : target.files) {
             if (!spec.write) continue;
             byte[] data = files.get(spec.id);
             if (spec.format == Format.RAW) {
-                String before = data == null ? null : "";
                 if (data != null && data.length > 0) {
                     if (data.length > RAW_LIMIT) throw new Invalid();
                     String current = new String(data, StandardCharsets.UTF_8);
-                    KeyPlan mine = written(ours, spec.id, "", current);
-                    if (token.equals(current) || mine == null) continue;
-                    before = mine.before;
+                    if (token.equals(current) || !wrote(ours, spec.id, "", current)) continue;
                 }
                 changed.put(spec.id, token.getBytes(StandardCharsets.UTF_8));
-                plan.add(new FilePlan(spec.id, data == null, false, false, List.of(new KeyPlan("", before, sha(token)))));
+                written.put(slot(spec.id, ""), sha(token));
                 continue;
             }
             Doc doc = Doc.parse(data == null ? new byte[0] : data);
             if (doc == null) throw new Invalid();
             Scope scope = scope(doc, spec);
-            boolean section = false, newline = false;
-            List<KeyPlan> keys = new ArrayList<>();
+            boolean edited = false;
             for (Key key : spec.keys) {
                 Hit hit = find(doc, spec, scope, key.name);
                 String current = hit == null ? "" : value(raw(doc, hit));
-                // Foldcade's own earlier token, replaced: restore still reaches what was there before it.
-                KeyPlan mine = key.role == Role.TOKEN && !current.isEmpty() ? written(ours, spec.id, key.name, current) : null;
                 String wanted = switch (key.role) {
                     case USER -> current.isEmpty() ? user : null;
-                    case TOKEN -> current.isEmpty() || mine != null && !token.equals(current) ? token : null;
+                    // Foldcade's own earlier token is replaced. Any other stays.
+                    case TOKEN -> current.isEmpty() || !token.equals(current) && wrote(ours, spec.id, key.name, current)
+                        ? token : null;
                     case ENABLE -> truthy(current) ? null : key.on;
                 };
                 if (wanted == null) continue;
-                String after = key.role == Role.TOKEN ? sha(wanted) : wanted;
+                edited = true;
+                if (key.role == Role.TOKEN) written.put(slot(spec.id, key.name), sha(wanted));
                 if (hit != null) {
                     Line line = doc.lines.get(hit.line);
-                    keys.add(new KeyPlan(key.name, mine != null ? mine.before : raw(doc, hit), after));
                     line.text = line.text.substring(0, hit.start) + literal(spec, wanted) + line.text.substring(hit.end);
                     continue;
                 }
                 if (scope.end < 0) {
                     // Append the section. A file without a final newline gets one first.
-                    if (!doc.lines.isEmpty() && doc.lines.get(doc.lines.size() - 1).eol.isEmpty()) {
+                    if (!doc.lines.isEmpty() && doc.lines.get(doc.lines.size() - 1).eol.isEmpty())
                         doc.lines.get(doc.lines.size() - 1).eol = doc.nl;
-                        newline = true;
-                    }
                     doc.lines.add(new Line("[" + spec.section + "]", doc.nl));
                     scope = new Scope(doc.lines.size() - 1, doc.lines.size());
-                    section = true;
                 }
                 // After the section's last key or comment, so blank separators stay below it.
                 int at = scope.end;
                 while (at > scope.header + 1 && doc.lines.get(at - 1).text.isBlank()) at--;
-                if (at > 0 && doc.lines.get(at - 1).eol.isEmpty()) {
-                    doc.lines.get(at - 1).eol = doc.nl;
-                    newline = true;
-                }
+                if (at > 0 && doc.lines.get(at - 1).eol.isEmpty()) doc.lines.get(at - 1).eol = doc.nl;
                 doc.lines.add(at, new Line(key.name + " = " + literal(spec, wanted), doc.nl));
                 scope = new Scope(scope.header, scope.end + 1);
-                keys.add(new KeyPlan(key.name, null, after));
             }
-            if (keys.isEmpty()) continue;
-            byte[] edited = doc.bytes();
-            if (edited.length > LIMIT) throw new Invalid();
-            changed.put(spec.id, edited);
-            plan.add(new FilePlan(spec.id, data == null, section, newline, keys));
+            if (!edited) continue;
+            byte[] bytes = doc.bytes();
+            if (bytes.length > LIMIT) throw new Invalid();
+            changed.put(spec.id, bytes);
         }
-        // Where the emulator will copy the username at its next start, and nothing is there yet, restore takes that copy back.
-        if (!changed.isEmpty()) for (Spec spec : target.files) {
-            byte[] data = files.get(spec.id);
-            if (!spec.mirror || data == null) continue;
-            Doc doc = Doc.parse(data);
-            if (doc == null) throw new Invalid();
-            Scope scope = scope(doc, spec);
-            if (find(doc, spec, scope, spec.keys.get(0).name) == null)
-                plan.add(new FilePlan(spec.id, false, false, false, List.of(new KeyPlan(spec.keys.get(0).name, null, user))));
-        }
-        return new Result(changed, plan);
+        return new Result(changed, written);
     }
 
-    /**
-     * The player changed the sign-in Foldcade made, in the emulator itself: another account, or a token Foldcade
-     * didn't write. It's theirs now, so Foldcade's record of it is dropped whole, never undone in part.
-     */
-    static boolean theirs(Target target, Files files, String owner, List<FilePlan> plan) {
-        Account account = account(target, files, plan);
-        if (account.readable() && !account.user.isEmpty() && !account.user.equalsIgnoreCase(owner)) return true;
-        try { return signedInSince(target, files, plan); }
-        catch (Invalid unreadable) { return false; }
-    }
-
-    /** A token the emulator holds now, other than Foldcade's, means the player signed in there since: hands off. */
-    private static boolean signedInSince(Target target, Files files, List<FilePlan> plan) throws Invalid {
-        for (FilePlan file : plan) {
-            Spec spec = target.spec(file.file);
-            byte[] data = files.get(file.file);
-            if (spec == null || data == null) continue;
-            for (KeyPlan key : file.keys) {
-                if (!key.after.startsWith("#")) continue;
-                String current;
-                if (spec.format == Format.RAW) current = data.length > RAW_LIMIT ? "?" : new String(data, StandardCharsets.UTF_8);
-                else {
-                    Doc doc = Doc.parse(data);
-                    if (doc == null) throw new Invalid();
-                    Hit hit = find(doc, spec, scope(doc, spec), key.name);
-                    current = hit == null ? "" : value(raw(doc, hit));
-                }
-                if (!current.isEmpty() && !matches(key.after, current)) return true;
-            }
-        }
-        return false;
-    }
-
-    static Result restore(Target target, Files files, String user, List<FilePlan> plan) throws Invalid {
-        return restore(target, files, user, user, plan);
-    }
-
-    /**
-     * Puts back what [plan] replaced for [owner], the account Foldcade signed in, key by key, only where the
-     * emulator still holds what Foldcade wrote. Only [owner] can ask: another account signed in to Foldcade
-     * since never signs out the first one's emulators. Never while the emulator has another account, or a
-     * token of its own. Undoing an untouched apply restores every byte.
-     */
-    static Result restore(Target target, Files files, String owner, String requester, List<FilePlan> plan) throws Invalid {
-        Account account = account(target, files, plan);
-        if (owner == null || requester == null || !owner.equalsIgnoreCase(requester) || !account.readable()
-                || !account.user.isEmpty() && !account.is(owner) || signedInSince(target, files, plan))
-            return new Result(Map.of(), List.of());
-        Map<String, byte[]> changed = new LinkedHashMap<>();
+    /** Strict: only this target's token slots, each with a SHA-256. Anything else refuses the whole journal. */
+    static Map<String, String> decode(Target target, JSONObject json) throws Invalid {
+        Map<String, String> slots = new HashMap<>();
         for (Spec spec : target.files) {
-            FilePlan file = null;
-            for (FilePlan candidate : plan) if (candidate.file.equals(spec.id)) file = candidate;
-            byte[] data = files.get(spec.id);
-            if (file == null || data == null || !spec.write && !spec.mirror) continue;
-            if (spec.format == Format.RAW) {
-                KeyPlan key = file.keys.get(0);
-                if (data.length > RAW_LIMIT || !matches(key.after, new String(data, StandardCharsets.UTF_8))) continue;
-                changed.put(spec.id, key.before == null ? Result.DELETE : Base64.getDecoder().decode(key.before));
-                continue;
-            }
-            Doc doc = Doc.parse(data);
-            if (doc == null) throw new Invalid();
-            Scope scope = scope(doc, spec);
-            List<Hit> hits = new ArrayList<>();
-            Map<Hit, KeyPlan> keys = new HashMap<>();
-            for (KeyPlan key : file.keys) {
-                Hit hit = find(doc, spec, scope, key.name);
-                if (hit == null || !matches(key.after, value(raw(doc, hit)))) continue;
-                hits.add(hit);
-                keys.put(hit, key);
-            }
-            if (hits.isEmpty()) continue;
-            // Bottom-up, so removing a line never shifts one still to visit.
-            hits.sort((a, b) -> Integer.compare(b.line, a.line));
-            for (Hit hit : hits) {
-                KeyPlan key = keys.get(hit);
-                Line line = doc.lines.get(hit.line);
-                if (key.before == null) doc.lines.remove(hit.line);
-                else line.text = line.text.substring(0, hit.start) + key.before + line.text.substring(hit.end);
-            }
-            scope = scope(doc, spec);
-            boolean last = scope.end == doc.lines.size();
-            if (file.section && scope.header >= 0 && last && scope.end == scope.header + 1) {
-                // The section Foldcade appended, now empty again.
-                doc.lines.remove(scope.header);
-                if (file.newline && !doc.lines.isEmpty()) doc.lines.get(doc.lines.size() - 1).eol = "";
-            } else if (file.newline && !file.section && last && !doc.lines.isEmpty()) {
-                doc.lines.get(doc.lines.size() - 1).eol = "";
-            }
-            if (file.created && doc.lines.isEmpty() && !doc.bom) changed.put(spec.id, Result.DELETE);
-            else changed.put(spec.id, doc.bytes());
+            if (!spec.write) continue;
+            for (Key key : spec.keys) if (key.role == Role.TOKEN) slots.put(slot(spec.id, key.name), "");
         }
-        return new Result(changed, List.of());
-    }
-
-    // ---- Plans as JSON: the private journal and the worker's private pipe ----
-
-    static JSONArray encode(List<FilePlan> plan) {
+        Map<String, String> ours = new LinkedHashMap<>();
         try {
-            JSONArray files = new JSONArray();
-            for (FilePlan file : plan) {
-                JSONArray keys = new JSONArray();
-                for (KeyPlan key : file.keys) {
-                    JSONObject entry = new JSONObject().put("name", key.name).put("after", key.after);
-                    if (key.before != null) entry.put("before", key.before);
-                    keys.put(entry);
-                }
-                files.put(new JSONObject().put("file", file.file).put("created", file.created)
-                    .put("section", file.section).put("newline", file.newline).put("keys", keys));
+            for (Iterator<String> names = json.keys(); names.hasNext(); ) {
+                String name = names.next(), hash = json.getString(name);
+                if (!slots.containsKey(name) || !HASH.matcher(hash).matches()) throw new Invalid();
+                ours.put(name, hash);
             }
-            return files;
-        } catch (JSONException impossible) { throw new AssertionError(impossible); }
+        } catch (JSONException e) { throw new Invalid(); }
+        return ours;
     }
 
-    /** Strict: only this target's written files and keys, and bounded values without line breaks. */
-    static List<FilePlan> decode(Target target, JSONArray files) throws Invalid {
-        try {
-            List<FilePlan> plan = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (int i = 0; i < files.length(); i++) {
-                JSONObject file = files.getJSONObject(i);
-                Spec spec = target.spec(file.getString("file"));
-                if (spec == null || !spec.write && !spec.mirror || !seen.add(spec.id)) throw new Invalid();
-                JSONArray entries = file.getJSONArray("keys");
-                List<KeyPlan> keys = new ArrayList<>();
-                Set<String> names = new HashSet<>();
-                for (int j = 0; j < entries.length(); j++) {
-                    JSONObject entry = entries.getJSONObject(j);
-                    String name = entry.getString("name"), after = entry.getString("after");
-                    String before = entry.has("before") ? entry.getString("before") : null;
-                    Key key = null;
-                    for (Key candidate : spec.keys) if (candidate.name.equals(name)) key = candidate;
-                    if (key == null || !names.add(name) || !bounded(after) || (before != null && !bounded(before))
-                            || (key.role == Role.TOKEN) != after.startsWith("#")) throw new Invalid();
-                    if (spec.format == Format.RAW && before != null) Base64.getDecoder().decode(before);
-                    // A journal never holds a token: Foldcade only ever replaced an empty one, or its own.
-                    if (key.role == Role.TOKEN && before != null && !(spec.format == Format.RAW ? before : value(before)).isEmpty())
-                        throw new Invalid();
-                    // Foldcade never writes a mirror: only the absent name it expects the emulator to copy.
-                    if (!spec.write && (before != null || !validUser(after))) throw new Invalid();
-                    keys.add(new KeyPlan(name, before, after));
-                }
-                if (keys.isEmpty()) throw new Invalid();
-                plan.add(new FilePlan(spec.id, file.getBoolean("created"), file.getBoolean("section"),
-                    file.getBoolean("newline"), keys));
-            }
-            return plan;
-        } catch (JSONException | IllegalArgumentException e) { throw new Invalid(); }
-    }
-
-    private static boolean bounded(String value) {
-        return value.length() <= 512 && value.chars().noneMatch(c -> c == '\n' || c == '\r' || c == 0);
-    }
-
-    /** A later apply keeps the earliest value Foldcade replaced, so a restore still reaches the player's own. */
-    static List<FilePlan> merge(List<FilePlan> older, List<FilePlan> newer) {
-        Map<String, FilePlan> merged = new LinkedHashMap<>();
-        for (FilePlan file : older) merged.put(file.file, file);
-        for (FilePlan file : newer) {
-            FilePlan old = merged.get(file.file);
-            if (old == null) { merged.put(file.file, file); continue; }
-            List<KeyPlan> keys = new ArrayList<>(old.keys);
-            for (KeyPlan key : file.keys) {
-                KeyPlan previous = old.key(key.name);
-                if (previous == null) { keys.add(key); continue; }
-                keys.remove(previous);
-                String current = key.before == null ? null : key.name.isEmpty()
-                    ? new String(Base64.getDecoder().decode(key.before), StandardCharsets.UTF_8) : value(key.before);
-                String origin = current != null && matches(previous.after, current) ? previous.before : key.before;
-                keys.add(new KeyPlan(key.name, origin, key.after));
-            }
-            merged.put(file.file, new FilePlan(file.file, old.created || file.created, old.section || file.section,
-                old.newline || file.newline, keys));
-        }
-        return new ArrayList<>(merged.values());
-    }
+    private static final Pattern HASH = Pattern.compile("#[A-Za-z0-9+/]{43}=");
 }

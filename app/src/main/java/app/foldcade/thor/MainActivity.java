@@ -52,7 +52,6 @@ public final class MainActivity extends Activity {
             saveCheck();
             cheevosCheck("Check RetroAchievements sign-in", CheevosSignIn.STATUS);
             cheevosCheck("Sign in closed emulators as FoldcadeQA (fake token)", CheevosSignIn.APPLY);
-            cheevosCheck("Restore RetroAchievements sign-in", CheevosSignIn.RESTORE);
             Button smoke = new Button(this); smoke.setText("Run device checks (debug)"); smoke.setAllCaps(false);
             content.addView(smoke);
             Button apps = new Button(this);

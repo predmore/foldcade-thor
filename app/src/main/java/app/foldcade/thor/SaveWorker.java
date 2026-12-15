@@ -1148,7 +1148,7 @@ public final class SaveWorker {
             return cheevosOp(wire);
         } catch (Exception e) {
             String message = String.valueOf(e.getMessage());
-            // Anything after the first published file, even busy, keeps the journal: it's what undoes that file.
+            // Anything after the first published file, even busy, keeps the journal: it proves which token is Foldcade's.
             if (fixPublished) throw new IllegalStateException("committed: sign-in verification failed");
             if (e instanceof IllegalStateException && (message.startsWith("busy:") || message.equals("fuse"))) throw e;
             // Never pass on a message or trace: a request or a file here can hold a token.
@@ -1159,57 +1159,45 @@ public final class SaveWorker {
     private Reply cheevosOp(CheevosSignIn.Wire wire) throws Exception {
         Cheevos.Target target = wire.target();
         CheevosRoot root = cheevosRoot(target, wire.pkg(), wire.uid());
-        boolean write = wire.mode() == CheevosSignIn.Mode.APPLY || wire.mode() == CheevosSignIn.Mode.RESTORE;
+        boolean write = wire.mode() == CheevosSignIn.Mode.APPLY;
+        CheevosSignIn.Seen unknown = new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), false, Map.of());
         if (root == null) {
             if (write) throw new IllegalStateException("busy: emulator folder changed");
-            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false, false));
+            return seen(unknown);
         }
         Read read;
         try {
             read = cheevosRead(target, root, wire.uid());
         } catch (Exception e) {
             if (write) throw e;
-            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false, false));
+            return seen(unknown);
         }
-        List<Cheevos.FilePlan> ours = wire.plan() == null ? List.of() : wire.plan();
-        Cheevos.Account account = Cheevos.account(target, read.files(), ours);
+        Cheevos.Account account = Cheevos.account(target, read.files(), wire.ours());
         switch (wire.mode()) {
             case STATUS -> {
-                boolean restorable = false, theirs = false;
-                String state = account.state();
-                if (wire.plan() != null) {
-                    try { restorable = Cheevos.restore(target, read.files(), wire.owner(), wire.user(), ours).changes(); }
-                    // What Foldcade wrote can't be found to undo: unknown, never "nothing to undo".
-                    catch (Cheevos.Invalid unreadable) { state = Cheevos.Account.UNKNOWN; }
-                    theirs = Cheevos.theirs(target, read.files(), wire.owner(), ours);
-                }
-                return seen(new CheevosSignIn.Seen(state, account.user(), account.token(), read.hashes(), null,
-                    restorable, theirs));
+                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(),
+                    false, Map.of()));
             }
             case PLAN -> {
-                List<Cheevos.FilePlan> plan = null;
+                Cheevos.Result plan = null;
                 if (Cheevos.eligible(account, wire.user())) {
-                    try { plan = Cheevos.apply(target, read.files(), wire.user(), wire.token(), ours).plan(); }
+                    try { plan = Cheevos.apply(target, read.files(), wire.user(), wire.token(), wire.ours()); }
                     catch (Cheevos.Invalid ignored) { }
                 }
-                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), plan,
-                    false, false));
+                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(),
+                    plan != null && plan.changes(), plan == null ? Map.of() : plan.written()));
             }
-            default -> { }
+            case APPLY -> { }
         }
         if (!read.hashes().equals(wire.expect())) throw new IllegalStateException("busy: settings changed");
         Cheevos.Result result;
         try {
-            result = wire.mode() == CheevosSignIn.Mode.APPLY
-                ? Cheevos.apply(target, read.files(), wire.user(), wire.token(), ours)
-                : Cheevos.restore(target, read.files(), wire.owner(), wire.user(), ours);
+            result = Cheevos.apply(target, read.files(), wire.user(), wire.token(), wire.ours());
         } catch (Cheevos.Invalid e) { throw new IllegalStateException("busy: settings changed"); }
         if (!"true".equals(SaveAttributes.command("/system/bin/getprop", "ro.fuse.bpf.is_running")))
             throw new IllegalStateException("fuse");
         requireTargetStopped(target, wire.pkg(), wire.uid());
-        List<Cheevos.Spec> order = new ArrayList<>(target.files());
-        if (wire.mode() == CheevosSignIn.Mode.RESTORE) Collections.reverse(order);
-        for (Cheevos.Spec spec : order) {
+        for (Cheevos.Spec spec : target.files()) {
             byte[] edited = result.files().get(spec.id());
             if (edited == null) continue;
             cheevosPublish(target, root, spec, wire, read.files().get(spec.id()), edited);
@@ -1217,13 +1205,11 @@ public final class SaveWorker {
         Read after = cheevosRead(target, root, wire.uid());
         for (Cheevos.Spec spec : target.files()) {
             byte[] edited = result.files().get(spec.id());
-            if (edited == null) continue;
-            byte[] actual = after.files().get(spec.id());
-            if (edited == Cheevos.Result.DELETE ? actual != null : !Arrays.equals(edited, actual))
+            if (edited != null && !Arrays.equals(edited, after.files().get(spec.id())))
                 throw new IOException("Sign-in verification failed");
         }
-        Cheevos.Account now = Cheevos.account(target, after.files(), ours);
-        return seen(new CheevosSignIn.Seen(now.state(), now.user(), now.token(), after.hashes(), null, false, false));
+        Cheevos.Account now = Cheevos.account(target, after.files(), wire.ours());
+        return seen(new CheevosSignIn.Seen(now.state(), now.user(), now.token(), after.hashes(), false, Map.of()));
     }
 
     /** Every installed variant that could share the folder, not just the caller's. */
@@ -1248,16 +1234,6 @@ public final class SaveWorker {
                 if (previous != null) {
                     checkFile(root, Os.fstat(previous.getFileDescriptor()), owner);
                     if (!Arrays.equals(configBytes(dest), before)) throw new IllegalStateException("busy: settings changed");
-                }
-                if (edited == Cheevos.Result.DELETE) {
-                    if (previous == null || !spec.create()) throw new SecurityException();
-                    requireTargetStopped(target, wire.pkg(), wire.uid());
-                    unchanged(dest, previous);
-                    checkDeadline();
-                    Os.remove(dest);
-                    fixPublished = true;
-                    Os.fsync(parent.fd.getFileDescriptor());
-                    return;
                 }
                 ParcelFileDescriptor source = previous;
                 if (source == null) {
