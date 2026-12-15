@@ -46,7 +46,9 @@ public final class Commands {
     }
     public static final class Command {
         final String shell;
-        private Command(String shell) { this.shell = shell; }
+        final long timeoutMs;
+        private Command(String shell) { this(shell, 10_000); }
+        private Command(String shell, long timeoutMs) { this.shell = shell; this.timeoutMs = timeoutMs; }
         @Override public String toString() { return shell; }
         @Override public boolean equals(Object o) { return o instanceof Command && shell.equals(((Command) o).shell); }
         @Override public int hashCode() { return shell.hashCode(); }
@@ -71,6 +73,16 @@ public final class Commands {
     }
     static Command appOpAllow(int user, String pkg, Grant grant) {
         return new Command("appops set" + target(user, pkg, grant == Grant.FILES) + " " + grant.op + " allow");
+    }
+    static Command install(int user, String caller, long size, String path) {
+        if (user < 0 || !AppAccess.validName(caller) || !CallerPolicy.PINS.containsKey(caller)
+                || size <= 0 || size > AppInstall.MAX_BYTES
+                || !path.matches("/data/user/" + user + "/app[.]foldcade[.]thor([.]debug)?/cache/install-[0-9]+[.]apk")) {
+            throw new IllegalArgumentException("Invalid install request");
+        }
+        // Give PackageManager a pipe. Its SELinux domain cannot open the private cache file.
+        return new Command("/system/bin/cat " + path + " | /system/bin/pm install -r -i " + caller
+            + " --user " + user + " -S " + size, 180_000);
     }
     static Command forceStop(int user, String pkg) {
         return new Command("am force-stop" + target(user, pkg, false));

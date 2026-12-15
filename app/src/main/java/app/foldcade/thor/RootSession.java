@@ -12,7 +12,6 @@ import java.util.concurrent.*;
 
 final class RootSession implements RootRunner, AutoCloseable {
     private static final String TAG = "FoldcadeThor";
-    private static final long TIMEOUT_MS = 10_000;
     private static final int MAX_OUTPUT = 131_072;
     private static final String EOF = "\u0000EOF";
     private Process process;
@@ -75,7 +74,7 @@ final class RootSession implements RootRunner, AutoCloseable {
     }
     private Result exchange(Commands.Command command) throws Exception {
         input.write(RootProtocol.wrap(command, sentinel)); input.flush();
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(command.timeoutMs);
         StringBuilder text = new StringBuilder();
         while (true) {
             long remaining = deadline - System.nanoTime();
@@ -119,7 +118,7 @@ final class RootSession implements RootRunner, AutoCloseable {
                 + "if [ \"$(id -u)\" != 0 ]; then exit 126; fi; printf '" + proof + "\\n'; " + command.shell;
             child = new ProcessBuilder(su, "-c", script).redirectErrorStream(true).start();
             BlockingQueue<String> queue = pump(child);
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS);
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(command.timeoutMs);
             StringBuilder text = new StringBuilder();
             boolean proven = false;
             while (true) {

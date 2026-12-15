@@ -74,6 +74,13 @@ final class DeviceController {
                     requireRoot();
                     return settings.run(root, saves, false);
                 }
+                case "app.install" -> {
+                    try (AppInstall install = AppInstall.prepare(context, arg, extras, caller)) {
+                        if (!rootProbed) probeRoot(false);
+                        requireRoot();
+                        return install.run(root);
+                    }
+                }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);
                     if (!rootProbed) probeRoot(false);
@@ -179,6 +186,7 @@ final class DeviceController {
         }
         List<String> caps = new ArrayList<>();
         caps.add("apps");
+        caps.add("install");
         EmulatorSettings.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         String[] roots = available.roots();
