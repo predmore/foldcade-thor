@@ -26,6 +26,7 @@ final class DeviceController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "thor-device"));
     final RootSession root = new RootSession();
     final SaveSession saves = new SaveSession();
+    private final GameNativeLibrary library = new GameNativeLibrary();
     private GameOverrides games;
     private boolean initialized, rootProbed;
     private boolean fanCap, lightsCap, brightnessCap, screensCap;
@@ -97,6 +98,15 @@ final class DeviceController {
             // Parse every argument before any probe or root command.
             Fan fan = null; Lights lights = null; Panel panel = null; Screens screens = null; float brightness = 0;
             switch (method) {
+                case GameNativeLibrary.METHOD -> {
+                    if (arg != null || (extras != null && !extras.isEmpty()))
+                        throw new Failure("bad_request", "Library takes no arguments");
+                    int uid = GameNativeLibrary.uid(context);
+                    if (uid < 0) throw new Failure("unsupported", "GameNative unavailable");
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return library.read(context.getCacheDir(), root, uid);
+                }
                 case "settings.status", "settings.apply", "settings.restore" -> {
                     EmulatorSettings settings = EmulatorSettings.validate(context, method, arg, extras, caller);
                     if (!rootProbed) probeRoot(false);
@@ -209,6 +219,7 @@ final class DeviceController {
         List<String> caps = new ArrayList<>();
         caps.add("apps");
         caps.add("install");
+        if (GameNativeLibrary.uid(context) >= 0) caps.add(GameNativeLibrary.METHOD);
         EmulatorSettings.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         String[] roots = available.roots();

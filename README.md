@@ -141,6 +141,22 @@ Android's FUSE files do, SELinux label and project ID, and appears with
 Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
 `no_root` and `failed`.
 
+## GameNative library
+
+With root and `app.gamenative` enabled for Android user 0, the device provider
+advertises `library.gamenative` (0.14.0). The authenticated call takes no arguments.
+The device executor reuses its last successful reply while the app UID, database
+and WAL sizes and modification times match. On a cache miss it copies `pluvia.db` and any WAL and SHM sidecars to private cache, opens only
+the copy read-only and deletes the snapshot after the call. An unreadable query gets one fresh copy in case a checkpoint intervened. Room versions 30
+and 31 are supported. Missing columns, missing tables, unsupported versions
+and unreadable snapshots return `ok=false` with `error=unknown`.
+
+Success returns `ok=true` and three parallel arrays of up to 1,000 installed games.
+`sources` (String[]) contains STEAM, GOG or EPIC. `ids` (int[]) contains positive
+launch IDs, including Epic’s local ID. `titles` (String[]) contains up to 160 UTF-16
+units per title. Empty arrays mean no installed games. No accounts, paths or
+save files are returned.
+
 ## Emulator settings
 
 From 0.5.0, the device authority advertises `settings` with root on Android user
@@ -471,7 +487,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.13.0 in `app/build.gradle.kts`.
+`versionName` is 0.14.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one
