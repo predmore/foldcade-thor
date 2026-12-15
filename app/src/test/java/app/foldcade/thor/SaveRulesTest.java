@@ -91,9 +91,9 @@ public class SaveRulesTest {
             assertFalse(base.writable());
             deny(pkg, "../files", "/save", "cache/a", ".foldcade-staging", "files/../../");
         }
-        assertEquals(21, packages.size());
+        assertEquals(24, packages.size());
         for (String id : List.of("primary:Android/data/", "primary:Android/dataXYZ", "primary:Android/data/dev.lichii.android",
-                "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:", "android-data"))
+                "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:/", "android-data"))
             assertThrows(SecurityException.class, () -> SavePath.parse(id));
     }
     @Test public void ps3() {
@@ -209,7 +209,7 @@ public class SaveRulesTest {
     @Test public void byteLimitsIncludeTheBoundaryAndCountActualBytes() throws Exception {
         for (SaveRules.Rule rule : SaveRules.ALL) {
             boolean large = Set.of("aenu.aps3e", "xendroid.compose.fork", "dev.dfd.fractal").contains(rule.packages().get(0));
-            assertEquals(large ? 1L << 30 : 64L << 20, rule.maxFile());
+            assertEquals(rule.packages().contains("com.retroarch") ? 1L << 20 : large ? 1L << 30 : 64L << 20, rule.maxFile());
         }
         byte[] data = new byte[65537];
         ByteArrayOutputStream out = new ByteArrayOutputStream();

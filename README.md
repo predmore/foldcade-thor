@@ -177,9 +177,9 @@ Uninstalling the plugin removes backups and the option to restore.
 
 With root granted, protocol 1 advertises `saves` when at least one enabled
 emulator has its base directory on disk or Hokkaido is installed and enabled.
-`savePackages` lists enabled packages with existing bases. The legacy Hokkaido
+`savePackages` lists enabled packages once across all available trees. The legacy Hokkaido
 root and its single-root link depend only on installation and enabled state.
-`saveRoots` lists `hokkaido`, `android-data`, or both. Android owns the package
+`saveRoots` lists the available trees from `hokkaido`, `android-data` and `appdata`. Android owns the package
 and `files` folders. The bridge never creates them.
 
 Start `app.foldcade.thor.LinkSavesActivity` for result with a string array
@@ -194,7 +194,20 @@ The system picker sees no roots.
   IDs like `primary:Android/data/aenu.aps3e/files/aps3e/config`. Only listed
   packages and allowed paths appear. Debug uses `app.foldcade.thor.debug.saves`.
 - `content://app.foldcade.thor.saves/tree/hokkaido` keeps IDs like
-  `hokkaido:config/config.ini`. Hokkaido never appears in the other tree.
+  `hokkaido:config/config.ini`. Hokkaido never appears in either other tree.
+- From 0.8.0, `content://app.foldcade.thor.saves/tree/appdata%3A` exposes
+  read-only save settings for Android user 0. IDs start with `appdata:<package>/`.
+  Only the listed files and their parents appear, even with a write grant.
+
+### Save locations in 0.8.0
+
+In `appdata`, Azahar and melonDS use `shared_prefs/<package>_preferences.xml`,
+ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP uses `files/memstick_dir.txt`
+and the five .emu apps below use binary `files/config`. Preferences omit
+credential entries and reject DTDs. The path and binary files pass through
+unchanged. RetroArch exposes only `files/retroarch.cfg` in `android-data`,
+with credential lines, streaming keys and achievement settings removed.
+These reads are limited to 1 MiB.
 
 ### Android/data rules in 0.4.0
 
@@ -359,7 +372,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.7.0 in `app/build.gradle.kts`.
+`versionName` is 0.8.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one
