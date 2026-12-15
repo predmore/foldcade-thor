@@ -10,7 +10,7 @@ import static app.foldcade.thor.SettingFixes.*;
 
 /** Offsets refer to the original UTF-8 text. Missing keys already have the desired default. */
 record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int value,
-                   boolean customDirectory, boolean autoOverrides, boolean localOverrides) implements Config {
+                   boolean customDirectory, boolean autoOverrides, String retroDirectory, boolean cardOverride) implements Config {
     record Field(int start, int end, int index) {}
     private static final List<String> CARDS = List.of("PerGameTitle", "None", "Shared", "PerGame",
         "NonPersistent", "PerGameFileTitle");
@@ -18,6 +18,7 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         "9", "10", "11", "12", "13", "14", "255", "0xFF", "0xff");
     private static final Pattern SECTION = Pattern.compile("\\[([^]\\r\\n]+)]\\s*(?:[;#].*)?");
     private static final Pattern LITERAL = Pattern.compile("([^\\s;#]+)\\s*(?:[;#].*)?");
+    private static final Pattern CFG_VALUE = Pattern.compile("(?:\"([^\"]*)\"|([^\\s\"#]+))\\s*(?:[;#].*)?");
     static List<String> values(Fix fix) { return fix == DUCK ? CARDS : SLOTS; }
 
     static boolean alternate(Fix fix, int value) {
@@ -29,7 +30,8 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         List<Field> fields = new ArrayList<>();
         String section = "";
         int value = 0;
-        boolean directory = false, auto = true, local = false, custom = false;
+        boolean directory = false, auto = true, cardOverride = false;
+        String retroDirectory = null;
         for (int pos = text.startsWith("\ufeff") ? 1 : 0; pos < text.length();) {
             int start = pos, newline = text.indexOf('\n', pos);
             int end = newline < 0 ? text.length() : newline;
@@ -61,23 +63,33 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             while (from < line.length() && Character.isWhitespace(line.charAt(from))) from++;
             String raw = line.substring(from);
             if (fix == DOLPHIN && (key.equalsIgnoreCase("GCIFolderAPath") || key.equalsIgnoreCase("MemcardAPath"))
-                    && !raw.isBlank()) return null;
+                    && !raw.isBlank()) {
+                if (overrideSection == null) return null;
+                cardOverride = true;
+            }
             if (fix == DOLPHIN && section.equals("core") && key.equalsIgnoreCase("MemoryCardSize")) {
                 // Non-default sizes add a suffix to the raw card names our probes check.
                 Matcher size = LITERAL.matcher(raw);
-                if (!size.matches() || !size.group(1).equals("-1")) return null;
+                if (!size.matches() || !size.group(1).equals("-1")) {
+                    if (overrideSection == null) return null;
+                    cardOverride = true;
+                }
             }
             if (fix == DUCK && section.equals("memorycards") && !raw.isBlank()) {
                 if (key.equalsIgnoreCase("Directory")) directory = true;
                 if (key.equalsIgnoreCase("Card1Path")) directory = true;
             }
             if (fix == RETRO && key.equalsIgnoreCase("auto_overrides_enable")) {
-                if (!raw.trim().equals("\"true\"") && !raw.trim().equals("\"false\"")) return null;
-                auto = raw.trim().equals("\"true\"");
+                Matcher token = LITERAL.matcher(raw);
+                if (!token.matches()) return null;
+                auto = token.group(1).equals("\"true\"");
+                if (!auto && !token.group(1).equals("\"false\"")) return null;
             }
             if (fix == RETRO && key.equalsIgnoreCase("rgui_config_directory")) {
-                local = raw.trim().equals("\"default\"");
-                custom = !local && !raw.trim().matches("\"(?:/storage/emulated/0|/sdcard)/RetroArch/config/?\"");
+                Matcher token = CFG_VALUE.matcher(raw);
+                if (!token.matches()) return null;
+                String path = token.group(1) != null ? token.group(1) : token.group(2);
+                retroDirectory = path.isEmpty() ? "default" : path;
             }
             int index = -1;
             for (int i = 0; i < fix.keys().size(); i++) {
@@ -99,11 +111,32 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             }
             fields.add(new Field(start + from, start + from + literal.length(), index));
         }
-        if (auto && custom) return null;
-        return new SettingsIni(fix, data, text, fields, value, directory, auto, local);
+        if (auto && retroDirectory != null && !knownDirectory(retroDirectory)) return null;
+        return new SettingsIni(fix, data, text, fields, value, directory, auto, retroDirectory, cardOverride);
     }
 
-    boolean override() { return !fields.isEmpty(); }
+    private static boolean knownDirectory(String path) {
+        for (String pkg : RETRO.packages()) if (!retroFolders(pkg, path).isEmpty()) return true;
+        return false;
+    }
+
+    // Android chooses its default by testing storage as the emulator. Root cannot repeat
+    // that test, so check every built-in candidate when the key is absent.
+    static List<String> retroFolders(String pkg, String path) {
+        String files = SavePath.LOWER + "/" + pkg + "/files";
+        if ("default".equals(path)) return List.of(files);
+        List<String> defaults = List.of("/data/media/0/RetroArch/config",
+            "/data/media/0/Android/media/" + pkg + "/RetroArch/config", files + "/config",
+            "/data/data/" + pkg + "/config");
+        if (path == null) return defaults;
+        String normalized = path.replaceFirst("^/(?:storage/emulated/0|sdcard)/", "/data/media/0/")
+            .replaceFirst("^/data/user/0/", "/data/data/").replaceFirst("/$", "");
+        if (files.equals(normalized)) return List.of(files);
+        for (String folder : defaults) if (folder.equals(normalized)) return List.of(folder);
+        return List.of();
+    }
+
+    boolean override() { return cardOverride || !fields.isEmpty(); }
 
     @Override public byte[] restore(int inverse, int target) {
         // Each set bit is a non-default flag. Keep flags the player changed after setup.

@@ -147,6 +147,8 @@ duplicate launch modes and unknown enum values are never edited.
 From 0.7.0, the five fixes after EX can switch save containers. A relevant
 per-game override returns `shadowed` on status or apply. It blocks setup.
 Restore can still undo the global change and leaves the override alone.
+If a scan exceeds 10,000 files and directories, 1 MiB per file or 4 MiB total,
+the reply has `state=unknown` and `detail` explains which limit was reached.
 The plugin never moves saves. It reports `stranded=true` for a nonempty default DuckStation shared
 card or Dolphin Slot A raw card and waits for an explicit `again=true` tap.
 

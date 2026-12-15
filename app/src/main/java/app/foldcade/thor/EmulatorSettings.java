@@ -126,6 +126,7 @@ record EmulatorSettings(Context context, Fix fix, AppAccess app, PackageInfo inf
             Bundle reply = new Bundle();
             reply.putBoolean("ok", true);
             reply.putString("state", snapshot.state());
+            if (!snapshot.detail().isEmpty()) reply.putString("detail", snapshot.detail());
             reply.putBoolean("running", running);
             reply.putString("phase", journal.phase(snapshot.beforeHash()));
             reply.putBoolean("canRestore", journal.canRestore(snapshot.beforeHash()));

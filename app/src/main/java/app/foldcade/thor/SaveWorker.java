@@ -226,7 +226,7 @@ public final class SaveWorker {
         List<String> names = new ArrayList<>();
         try (var stream = Files.newDirectoryStream(new File(directory).toPath())) {
             for (var child : stream) {
-                if (names.size() >= 10_000) throw new IOException("Unsupported save entry");
+                if (names.size() >= ENTRY_LIMIT) throw new ScanLimit("Directory exceeds 10,000 entries");
                 names.add(child.getFileName().toString());
             }
         }
@@ -286,35 +286,60 @@ public final class SaveWorker {
         String files = SavePath.LOWER + "/" + pkg + "/files";
         SettingsIni ini = (SettingsIni) config;
         if (!ini.autoOverrides()) return false;
-        String folder = fix == RETRO ? (ini.localOverrides() ? files : "/data/media/0/RetroArch/config")
-            : files + (fix == DUCK ? "/gamesettings" : "/GameSettings");
+        List<String> folders = fix == RETRO ? SettingsIni.retroFolders(pkg, ini.retroDirectory())
+            : List.of(files + (fix == DUCK ? "/gamesettings" : "/GameSettings"));
+        if (folders.isEmpty()) throw new IOException("Unsupported override directory");
+        OverrideBudget budget = new OverrideBudget();
+        for (String folder : folders) if (scanOverrides(folder, fix, budget)) return true;
+        return false;
+    }
+
+    private static final int ENTRY_LIMIT = 10_000;
+    static final class ScanLimit extends IOException {
+        ScanLimit(String message) { super(message); }
+    }
+
+    static final class OverrideBudget {
+        private int entries = ENTRY_LIMIT, remaining = 4 * LIMIT;
+
+        void entry() throws ScanLimit {
+            if (--entries < 0) throw new ScanLimit("Override scan exceeds 10,000 files and directories");
+        }
+
+        boolean check(Fix fix, byte[] bytes) throws IOException {
+            if (bytes.length > LIMIT) throw new ScanLimit("Override file exceeds 1 MiB");
+            if ((remaining -= bytes.length) < 0) throw new ScanLimit("Override scan exceeds 4 MiB");
+            if (!(fix.parseOverride(bytes) instanceof SettingsIni ini)) throw new IOException("Invalid override");
+            return ini.override();
+        }
+    }
+
+    private static boolean scanOverrides(String folder, Fix fix, OverrideBudget budget) throws Exception {
         Dir root;
         try { root = Dir.walk(folder); }
         catch (ErrnoException e) { if (missing(e)) return false; throw e; }
         try (root) {
-            int[] budget = {256, 4 * LIMIT};
-            if (fix != RETRO) return overrides(root, fix, budget);
+            if (fix != RETRO) return overrides(root.path, fix, budget, SaveWorker::configBytes);
             for (String core : names(root.path)) {
                 String path = root.path + "/" + core;
                 StructStat entry = stat(path);
                 if (entry == null || !S_ISDIR(entry.st_mode)) continue;
-                if (--budget[0] < 0) throw new IOException("Too many override directories");
+                budget.entry();
                 try (Dir dir = new Dir(path)) {
-                    if (overrides(dir, fix, budget)) return true;
+                    if (overrides(dir.path, fix, budget, SaveWorker::configBytes)) return true;
                 }
             }
             return false;
         }
     }
 
-    private static boolean overrides(Dir dir, Fix fix, int[] budget) throws Exception {
-        for (String name : names(dir.path)) {
+    interface OverrideReader { byte[] read(String path) throws Exception; }
+
+    static boolean overrides(String directory, Fix fix, OverrideBudget budget, OverrideReader reader) throws Exception {
+        for (String name : names(directory)) {
             if (!name.toLowerCase(Locale.ROOT).endsWith(fix == RETRO ? ".cfg" : ".ini")) continue;
-            if (--budget[0] < 0) throw new IOException("Too many overrides");
-            byte[] bytes = configBytes(dir.path + "/" + name);
-            if ((budget[1] -= bytes.length) < 0) throw new IOException("Oversized overrides");
-            if (!(fix.parseOverride(bytes) instanceof SettingsIni ini)) throw new IOException("Invalid override");
-            if (ini.override()) return true;
+            budget.entry();
+            if (budget.check(fix, reader.read(directory + "/" + name))) return true;
         }
         return false;
     }
@@ -360,7 +385,8 @@ public final class SaveWorker {
                         risk = stranded(fix, config, pkg);
                     } catch (Exception e) {
                         if (write) throw e;
-                        return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
+                        return new Reply(List.of(), null, e instanceof ScanLimit
+                            ? Snapshot.scanLimit(e.getMessage()) : Snapshot.unavailable("unknown"));
                     }
                     if (write && apply && risk && !op.confirmed()) throw new IllegalStateException("busy: card in use");
                     edited = apply ? (right ? data : config.edit(fix.target()))

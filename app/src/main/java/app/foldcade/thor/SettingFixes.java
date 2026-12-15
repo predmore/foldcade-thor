@@ -131,7 +131,14 @@ final class SettingFixes {
         }
     }
 
-    record Snapshot(String state, byte[] bytes, String beforeHash, String afterHash, boolean stranded) {
+    record Snapshot(String state, byte[] bytes, String beforeHash, String afterHash, boolean stranded,
+                    String detail) {
+        Snapshot(String state, byte[] bytes, String beforeHash, String afterHash, boolean stranded) {
+            this(state, bytes, beforeHash, afterHash, stranded, "");
+        }
+        static Snapshot scanLimit(String detail) {
+            return new Snapshot("unknown", new byte[0], "", "", false, detail);
+        }
         Snapshot(String state, byte[] bytes, String beforeHash, String afterHash) {
             this(state, bytes, beforeHash, afterHash, false);
         }
@@ -143,6 +150,7 @@ final class SettingFixes {
             out.writeUTF(beforeHash);
             out.writeUTF(afterHash);
             out.writeBoolean(stranded);
+            out.writeUTF(detail);
         }
         static Snapshot receive(DataInputStream in) throws IOException {
             String state = in.readUTF();
@@ -150,7 +158,7 @@ final class SettingFixes {
             if (size < 0 || size > LIMIT) throw new IOException("Invalid settings size");
             byte[] data = new byte[size];
             in.readFully(data);
-            return new Snapshot(state, data, in.readUTF(), in.readUTF(), in.readBoolean());
+            return new Snapshot(state, data, in.readUTF(), in.readUTF(), in.readBoolean(), in.readUTF());
         }
     }
 }
