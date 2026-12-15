@@ -63,7 +63,8 @@ final class SettingFixes {
 
         List<String> probes(Config config) {
             if (right(config)) return List.of();
-            if (this == FLYCAST) return List.of("data/vmu_save_A1.bin");
+            // Only turning PerGameVmu on (bit 0) moves A1 off the shared card.
+            if (this == FLYCAST) return (config.value() & 1) != 0 ? List.of("data/vmu_save_A1.bin") : List.of();
             if (this == DUCK && !config.customDirectory()) return List.of("memcards/shared_card_1.mcd");
             if (this == DOLPHIN) return List.of("GC/MemoryCardA.USA.raw", "GC/MemoryCardA.EUR.raw",
                 "GC/MemoryCardA.JAP.raw");

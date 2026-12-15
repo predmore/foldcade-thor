@@ -21,6 +21,12 @@ public class SettingFixesTest {
         assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST), ALL);
         assertDestination(FRACTAL, "files/datastore/appSettings.json", Format.JSON, 0, 0);
         assertDestination(FLYCAST, "files/emu.cfg", Format.INI, 0, 0);
+        assertEquals(new java.io.File("/data/data/dev.dfd.fractal/files/datastore/appSettings.json"),
+            FRACTAL.path("dev.dfd.fractal"));
+        assertEquals(new java.io.File(SavePath.LOWER + "/com.flycast.emulator/files/emu.cfg"),
+            FLYCAST.path("com.flycast.emulator"));
+        for (int bad : new int[]{0, 7}) assertFalse(FRACTAL.validInverse(bad));
+        for (int bad : new int[]{0, 8}) assertFalse(FLYCAST.validInverse(bad));
         assertEquals(List.of("dev.dfd.fractal"), FRACTAL.packages());
         assertEquals(List.of("com.flycast.emulator"), FLYCAST.packages());
         assertEquals(List.of("emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen"), FRACTAL.keys());
