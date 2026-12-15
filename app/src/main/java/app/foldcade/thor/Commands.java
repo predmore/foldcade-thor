@@ -53,6 +53,21 @@ public final class Commands {
         @Override public boolean equals(Object o) { return o instanceof Command && shell.equals(((Command) o).shell); }
         @Override public int hashCode() { return shell.hashCode(); }
     }
+    // Only these three files, with a fixed, app-owned destination. Check the open
+    // descriptor's owner too, so a substituted symlink cannot expose another app's data.
+    static Command gameNativeCopy(int uid) {
+        if (uid < 10000 || uid >= 100000) throw new IllegalArgumentException("Invalid GameNative uid");
+        // As in SaveSession, use the global mount namespace. Android hides other
+        // packages' data directories in the plugin's own namespace, even from uid 0.
+        return new Command("su -t 0 -c 'cd /data/data/app.gamenative/databases || exit 1; "
+            + "for f in pluvia.db pluvia.db-wal pluvia.db-shm; do "
+            + "if [ \"$f\" != pluvia.db ] && [ ! -e \"$f\" ]; then continue; fi; "
+            + "[ -f \"$f\" ] && [ ! -L \"$f\" ] || exit 1; "
+            + "exec 3<\"$f\" || exit 1; "
+            + "[ \"$(stat -Lc %u /proc/self/fd/0 <&3)\" = " + uid + " ] || exit 1; "
+            + "cat <&3 > /data/user/0/" + BuildConfig.APPLICATION_ID + "/cache/gamenative/\"$f\" || exit 1; "
+            + "exec 3<&-; done'");
+    }
     enum Grant {
         USAGE("usage", "GET_USAGE_STATS"), SETTINGS("settings", "WRITE_SETTINGS"),
         FILES("files", "MANAGE_EXTERNAL_STORAGE");

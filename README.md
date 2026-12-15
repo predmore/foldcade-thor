@@ -141,6 +141,21 @@ Android's FUSE files do, SELinux label and project ID, and appears with
 Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
 `no_root` and `failed`.
 
+## GameNative library
+
+With root and `app.gamenative` enabled for Android user 0, the device provider
+advertises `library.gamenative` (0.14.0). The authenticated call takes no arguments.
+It copies `pluvia.db` and any WAL and SHM sidecars to private cache, opens only
+the copy read-only and deletes the snapshot after the call. Room versions 30
+and 31 are supported. Missing columns, missing tables, unsupported versions
+and unreadable snapshots return `ok=false` with `error=unknown`.
+
+Success returns `ok=true` and three parallel arrays of up to 1,000 installed games.
+`sources` (String[]) contains STEAM, GOG or EPIC. `ids` (int[]) contains positive
+launch IDs, including Epic’s local ID. `titles` (String[]) contains up to 160 UTF-16
+units per title. Empty arrays mean no installed games. No accounts, paths or
+save files are returned.
+
 ## Emulator settings
 
 From 0.5.0, the device authority advertises `settings` with root on Android user
