@@ -281,23 +281,29 @@ final class DeviceController {
         List<String> lines = new ArrayList<>();
         Bundle state = handle("state", null, null);
         lines.add("Fixes " + java.util.Arrays.toString(state.getStringArray("settingFixes")));
-        for (String name : List.of("GbcEmu", "GbaEmu", "Snes9xPlus")) {
-            boolean gbc = name.equals("GbcEmu");
+        for (SettingFixes.Fix fix : SettingFixes.ALL) for (String pkg : fix.packages()) {
+            boolean gbc = pkg.equals("com.explusalpha.GbcEmu");
             if (!gbc && !method.equals("settings.status")) continue;
             Bundle extras = new Bundle();
-            extras.putString("package", "com.explusalpha." + name);
+            extras.putString("package", pkg);
             String action = method;
             if (gbc && !method.equals("settings.status")) {
                 extras.putBoolean("closeIdle", true);
                 if (method.equals("settings.apply")) extras.putBoolean("again", true);
-            } else if (name.equals("GbaEmu")) action = "settings.apply";
+            } else if (pkg.endsWith(".GbaEmu") || fix != SettingFixes.EX) {
+                // Only record kept for these. The debug write guard refuses every other edit.
+                action = "settings.apply";
+            }
             Bundle result;
             try {
-                EmulatorSettings settings = EmulatorSettings.validate(context, action, SettingFixes.EX.id(), extras, caller);
+                EmulatorSettings settings = EmulatorSettings.validate(context, action, fix.id(), extras, caller);
                 requireRoot();
                 result = settings.run(root, saves, true);
-            } catch (Failure e) { result = error(e.code, e.getMessage()); }
-            lines.add(name + " " + action + " " + result);
+            } catch (Failure e) {
+                if (e.code.equals("bad_request")) continue;
+                result = error(e.code, e.getMessage());
+            }
+            lines.add(pkg + " " + action + " " + result);
         }
         String report = String.join("\n", lines);
         Log.i("FoldcadeThorQA", report);

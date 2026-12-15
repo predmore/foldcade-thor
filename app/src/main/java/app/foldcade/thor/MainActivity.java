@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
         text("Controls appear in Foldcade when the required thor-features modules are installed and active.", 14, "#8F9F94", 24);
         if (BuildConfig.DEBUG) {
             installCheck();
-            settingCheck("Check EX settings", "settings.status");
+            settingCheck("Check emulator settings", "settings.status");
             settingCheck("Apply GBC.emu launch mode (close if idle)", "settings.apply");
             settingCheck("Restore GBC.emu launch mode (close if idle)", "settings.restore");
             saveCheck();

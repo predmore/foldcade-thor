@@ -4,7 +4,7 @@ package app.foldcade.thor;
 import java.util.Arrays;
 
 /** EX v2: size includes the two-byte key, but excludes the size field itself. */
-record ExConfig(byte[] data, int key, int offset) {
+record ExConfig(byte[] data, int key, int offset) implements SettingFixes.Config {
     static final int ABSENT = -1;
     private static int word(byte[] data, int at) {
         return (data[at] & 255) | ((data[at + 1] & 255) << 8);
@@ -24,9 +24,9 @@ record ExConfig(byte[] data, int key, int offset) {
         }
         return new ExConfig(data, key, found);
     }
-    int value() { return offset == ABSENT ? ABSENT : data[offset + 4]; }
+    public int value() { return offset == ABSENT ? ABSENT : data[offset + 4]; }
 
-    byte[] edit(int target) {
+    public byte[] edit(int target) {
         if (target < ABSENT || target > 3) throw new IllegalArgumentException();
         if (target == value()) return data;
         if (target == ABSENT) {
