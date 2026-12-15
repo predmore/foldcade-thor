@@ -105,6 +105,12 @@ public class SettingJournalTest {
         // Other states pass through untouched.
         Snapshot right = new Snapshot("right", new byte[]{1}, "a", "a");
         assertSame(right, driver.apply(20).playerDriver(right));
+        // Removed → restored → Clear storage → a fresh default: deleting Foldcade's driver was a choice too.
+        SettingJournal removed = driver.apply(30);
+        removed.rememberPlayerChoice();
+        removed.finish("restored");
+        assertEquals("none", removed.observe(Snapshot.unavailable("missing")));
+        assertEquals("shadowed", driver.apply(30).playerDriver(wrong).state());
     }
 
     @Test public void newInstallPrunesOnlyPreviousBackupsForThisFix() throws Exception {

@@ -616,16 +616,17 @@ public final class SaveWorker {
         try (Dir parent = Dir.walk(driver.folder()); Dir cache = cache()) {
             if (Os.fstat(parent.fd.getFileDescriptor()).st_uid != write.uid()) throw new SecurityException();
             String dest = parent.path + "/" + driver.file();
+            // First, so a publish interrupted between link and remove can't leave a second link that fails every retry.
+            for (String name : names(parent.path)) {
+                if (!GpuDrivers.temp(name)) continue;
+                if (S_ISREG(Os.lstat(parent.path + "/" + name).st_mode)) Os.remove(parent.path + "/" + name);
+            }
             if (stat(dest) != null) {
                 if (driverInPlace(driver, write.uid())) return new Reply(List.of(), null);
                 throw new IllegalStateException("busy: driver file differs");
             }
             String stage = cache.path + "/" + write.stage();
             String tmp = parent.path + "/" + GpuDrivers.TEMP_PREFIX + UUID.randomUUID() + ".tmp";
-            for (String name : names(parent.path)) {
-                if (!GpuDrivers.temp(name)) continue;
-                if (S_ISREG(Os.lstat(parent.path + "/" + name).st_mode)) Os.remove(parent.path + "/" + name);
-            }
             try (ParcelFileDescriptor source = open(stage, O_RDONLY);
                  ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
                 SaveAttributes plan = SaveAttributes.plan(parent.fd, null, false, false);
