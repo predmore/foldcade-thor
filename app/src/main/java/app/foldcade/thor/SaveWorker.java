@@ -803,6 +803,7 @@ public final class SaveWorker {
         if (op == Op.FIX_READ || op == Op.FIX_WRITE) return fix(request);
         if (op == Op.FIRMWARE) return firmware(HokkaidoFirmware.Request.decode(request.arg()));
         if (op == Op.DRIVER_WRITE) return driver(GpuDrivers.Write.decode(request.arg()));
+        if (op == Op.CHEEVOS) return cheevos(CheevosSignIn.Wire.decode(request.arg()));
         if (path.pkg().isEmpty()) throw new SecurityException("Virtual root");
         base = SavePath.base(path.pkg());
         String arg = request.arg();
@@ -1049,6 +1050,261 @@ public final class SaveWorker {
             String leftover = folder + "/" + name;
             removable(leftover, null);
             remove(leftover);
+        }
+    }
+
+    // ---- RetroAchievements sign-in (CheevosSignIn). Files and keys come only from Cheevos. ----
+
+    /** A target's folder and whose files it holds. owner < 0 means MediaProvider's shared storage. */
+    private record CheevosRoot(String path, boolean shared) {}
+
+    private static CheevosRoot cheevosRoot(Cheevos.Target target, String pkg, int uid) throws Exception {
+        String files = SavePath.LOWER + "/" + pkg + "/files";
+        switch (target.root()) {
+            case FILES -> {
+                if (target == Cheevos.FLYCAST && !defaultFlycastHome(uid)) return null;
+                return new CheevosRoot(files, false);
+            }
+            case PSP -> {
+                if (new File("/data/data/org.ppsspp.ppssppgold").exists() || !stockMemoryStick(uid)) return null;
+                return new CheevosRoot(Cheevos.SHARED + "/PSP/SYSTEM", true);
+            }
+            case ARMSX2 -> {
+                byte[] prefs;
+                try (Dir dir = Dir.walk("/data/data/" + pkg + "/shared_prefs")) {
+                    String file = dir.path + "/ARMSX2.xml";
+                    if (stat(file + ".bak") != null) return null;
+                    StructStat entry = stat(file);
+                    if (entry == null) return new CheevosRoot(files, false);
+                    if (entry.st_uid != uid) return null;
+                    prefs = configBytes(file);
+                } catch (Exception e) {
+                    if (missing(e)) return new CheevosRoot(files, false);
+                    return null;
+                }
+                String root = Cheevos.armsRoot(prefs, pkg);
+                if (root == null) return null;
+                return new CheevosRoot(root, !root.equals(files));
+            }
+        }
+        return null;
+    }
+
+    private static String folder(CheevosRoot root, Cheevos.Spec spec) {
+        int slash = spec.path().lastIndexOf('/');
+        return slash < 0 ? root.path() : root.path() + "/" + spec.path().substring(0, slash);
+    }
+
+    private static String name(Cheevos.Spec spec) { return spec.path().substring(spec.path().lastIndexOf('/') + 1); }
+
+    /** The uid every file must belong to, after checking the folder. */
+    private static int owner(CheevosRoot root, Dir parent, int uid) throws Exception {
+        StructStat folder = Os.fstat(parent.fd.getFileDescriptor());
+        if (!root.shared()) {
+            if (folder.st_uid != uid) throw new SecurityException();
+            return uid;
+        }
+        // SAF and MediaProvider create shared files as MediaProvider, in the media_rw group.
+        if (folder.st_gid != 1023 || folder.st_uid < 10000 || folder.st_uid >= 100000) throw new SecurityException();
+        return folder.st_uid;
+    }
+
+    private static void checkFile(CheevosRoot root, StructStat file, int owner) {
+        if (!S_ISREG(file.st_mode) || file.st_nlink != 1 || file.st_uid != owner || (root.shared() && file.st_gid != 1023))
+            throw new SecurityException();
+    }
+
+    private record Read(Cheevos.Files files, Map<String, String> hashes) {}
+
+    private static Read cheevosRead(Cheevos.Target target, CheevosRoot root, int uid) throws Exception {
+        Map<String, byte[]> bytes = new HashMap<>();
+        Map<String, String> hashes = new HashMap<>();
+        for (Cheevos.Spec spec : target.files()) {
+            byte[] data = null;
+            try (Dir parent = Dir.walk(folder(root, spec))) {
+                int owner = owner(root, parent, uid);
+                String dest = parent.path + "/" + name(spec);
+                StructStat old = stat(dest);
+                if (old != null) {
+                    checkFile(root, old, owner);
+                    data = configBytes(dest);
+                    if (data.length > Cheevos.LIMIT) throw new SecurityException();
+                }
+            } catch (Exception e) {
+                if (!missing(e)) throw e;
+            }
+            if (data != null) bytes.put(spec.id(), data);
+            hashes.put(spec.id(), data == null ? "" : SettingFixes.hash(data));
+        }
+        return new Read(new Cheevos.Files(bytes), hashes);
+    }
+
+    private static Reply seen(CheevosSignIn.Seen seen) {
+        return new Reply(List.of(), null, new Snapshot(seen.state(), seen.encode(), "", ""));
+    }
+
+    private Reply cheevos(CheevosSignIn.Wire wire) throws Exception {
+        try {
+            return cheevosOp(wire);
+        } catch (Exception e) {
+            String message = String.valueOf(e.getMessage());
+            if (e instanceof IllegalStateException && (message.startsWith("busy:") || message.equals("fuse"))) throw e;
+            if (fixPublished) throw new IllegalStateException("committed: sign-in verification failed");
+            // Never pass on a message or trace: a request or a file here can hold a token.
+            throw new IllegalStateException("Sign-in failed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private Reply cheevosOp(CheevosSignIn.Wire wire) throws Exception {
+        Cheevos.Target target = wire.target();
+        CheevosRoot root = cheevosRoot(target, wire.pkg(), wire.uid());
+        boolean write = wire.mode() == CheevosSignIn.Mode.APPLY || wire.mode() == CheevosSignIn.Mode.RESTORE;
+        if (root == null) {
+            if (write) throw new IllegalStateException("busy: emulator folder changed");
+            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false));
+        }
+        Read read;
+        try {
+            read = cheevosRead(target, root, wire.uid());
+        } catch (Exception e) {
+            if (write) throw e;
+            return seen(new CheevosSignIn.Seen(Cheevos.Account.UNKNOWN, "", false, Map.of(), null, false));
+        }
+        Cheevos.Account account = Cheevos.account(target, read.files());
+        switch (wire.mode()) {
+            case STATUS -> {
+                boolean restorable = false;
+                if (wire.plan() != null) {
+                    try { restorable = Cheevos.restore(target, read.files(), wire.user(), wire.plan()).changes(); }
+                    catch (Cheevos.Invalid ignored) { }
+                }
+                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), null,
+                    restorable));
+            }
+            case PLAN -> {
+                List<Cheevos.FilePlan> plan = null;
+                if (Cheevos.eligible(account, wire.user())) {
+                    try { plan = Cheevos.apply(target, read.files(), wire.user(), wire.token()).plan(); }
+                    catch (Cheevos.Invalid ignored) { }
+                }
+                return seen(new CheevosSignIn.Seen(account.state(), account.user(), account.token(), read.hashes(), plan, false));
+            }
+            default -> { }
+        }
+        if (!read.hashes().equals(wire.expect())) throw new IllegalStateException("busy: settings changed");
+        Cheevos.Result result;
+        try {
+            result = wire.mode() == CheevosSignIn.Mode.APPLY
+                ? Cheevos.apply(target, read.files(), wire.user(), wire.token())
+                : Cheevos.restore(target, read.files(), wire.user(), wire.plan());
+        } catch (Cheevos.Invalid e) { throw new IllegalStateException("busy: settings changed"); }
+        if (!"true".equals(SaveAttributes.command("/system/bin/getprop", "ro.fuse.bpf.is_running")))
+            throw new IllegalStateException("fuse");
+        requireTargetStopped(target, wire.pkg(), wire.uid());
+        List<Cheevos.Spec> order = new ArrayList<>(target.files());
+        if (wire.mode() == CheevosSignIn.Mode.RESTORE) Collections.reverse(order);
+        for (Cheevos.Spec spec : order) {
+            byte[] edited = result.files().get(spec.id());
+            if (edited == null) continue;
+            cheevosPublish(target, root, spec, wire, read.files().get(spec.id()), edited);
+        }
+        Read after = cheevosRead(target, root, wire.uid());
+        for (Cheevos.Spec spec : target.files()) {
+            byte[] edited = result.files().get(spec.id());
+            if (edited == null) continue;
+            byte[] actual = after.files().get(spec.id());
+            if (edited == Cheevos.Result.DELETE ? actual != null : !Arrays.equals(edited, actual))
+                throw new IOException("Sign-in verification failed");
+        }
+        Cheevos.Account now = Cheevos.account(target, after.files());
+        return seen(new CheevosSignIn.Seen(now.state(), now.user(), now.token(), after.hashes(), null, false));
+    }
+
+    /** Every installed variant that could share the folder, not just the caller's. */
+    private static void requireTargetStopped(Cheevos.Target target, String pkg, int uid) throws Exception {
+        requireStopped(pkg, uid);
+        for (String other : target.packages()) {
+            if (other.equals(pkg)) continue;
+            StructStat data = stat("/data/data/" + other);
+            if (data != null) requireStopped(other, data.st_uid);
+        }
+    }
+
+    private void cheevosPublish(Cheevos.Target target, CheevosRoot root, Cheevos.Spec spec, CheevosSignIn.Wire wire,
+                                byte[] before, byte[] edited) throws Exception {
+        try (Dir parent = Dir.walk(folder(root, spec))) {
+            int owner = owner(root, parent, wire.uid());
+            String dest = parent.path + "/" + name(spec);
+            StructStat old = stat(dest);
+            if ((old == null) != (before == null)) throw new IllegalStateException("busy: settings changed");
+            ParcelFileDescriptor previous = old == null ? null : open(dest, O_RDONLY);
+            try {
+                if (previous != null) {
+                    checkFile(root, Os.fstat(previous.getFileDescriptor()), owner);
+                    if (!Arrays.equals(configBytes(dest), before)) throw new IllegalStateException("busy: settings changed");
+                }
+                if (edited == Cheevos.Result.DELETE) {
+                    if (previous == null || !spec.create()) throw new SecurityException();
+                    requireTargetStopped(target, wire.pkg(), wire.uid());
+                    unchanged(dest, previous);
+                    checkDeadline();
+                    Os.remove(dest);
+                    fixPublished = true;
+                    Os.fsync(parent.fd.getFileDescriptor());
+                    return;
+                }
+                ParcelFileDescriptor source = previous;
+                if (source == null) {
+                    if (!spec.create()) throw new SecurityException();
+                    String template = parent.path + "/" + spec.template();
+                    StructStat model = stat(template);
+                    if (model == null) throw new IllegalStateException("busy: emulator settings missing");
+                    checkFile(root, model, owner);
+                    source = open(template, O_RDONLY);
+                }
+                try {
+                    SaveAttributes plan = SaveAttributes.plan(parent.fd, source, false, true);
+                    clearFixTemps(parent.path);
+                    String tmp = parent.path + "/.foldcade-fix-" + UUID.randomUUID() + ".tmp";
+                    boolean moved = false;
+                    try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
+                        plan.inheritProject(file);
+                        plan.apply(file);
+                        try (FileOutputStream out = new FileOutputStream(file.getFileDescriptor())) {
+                            out.write(edited);
+                            Os.fsync(file.getFileDescriptor());
+                        }
+                        if (!Arrays.equals(configBytes(tmp), edited)) throw new IOException("Sign-in verification failed");
+                        requireTargetStopped(target, wire.pkg(), wire.uid());
+                        plan.verify(file);
+                        if (previous != null) {
+                            plan.verify(previous);
+                            if (!Arrays.equals(configBytes(dest), before)) throw new IllegalStateException("busy: settings changed");
+                        }
+                        unchanged(tmp, file);
+                        unchanged(dest, previous);
+                        checkDeadline();
+                        if (previous != null) Os.rename(tmp, dest);
+                        else {
+                            // Never replaces a file the emulator created meanwhile.
+                            Os.link(tmp, dest);
+                            Os.remove(tmp);
+                        }
+                        fixPublished = moved = true;
+                        Os.fsync(parent.fd.getFileDescriptor());
+                        unchanged(dest, file);
+                        plan.verify(file);
+                    } finally {
+                        if (!moved) {
+                            try { Os.remove(tmp); } catch (Exception ignored) { /* The next write clears it. */ }
+                        }
+                    }
+                } finally {
+                    if (source != previous) source.close();
+                }
+            } finally {
+                if (previous != null) previous.close();
+            }
         }
     }
 }
