@@ -10,19 +10,28 @@ import java.util.stream.Stream;
 /** Canonical document IDs. Only the relative part below a rule's base enters its matcher. */
 record SavePath(String root, String path) {
     static final String HOKKAIDO = "hokkaido", ANDROID = "android-data", DATA = "primary:Android/data";
+    static final String APPDATA = "appdata", PRIVATE_ID = "appdata:";
     static final String TEMP_PREFIX = ".foldcade-";
     static final String LOWER = "/data/media/0/Android/data";
     private static final Set<String> DENIED = Set.of("gpu_drivers", "cache", "code_cache", "lib", "cheats",
         "patches", "load", "textures", "resources", "shared_prefs", "databases");
 
     static Rule rule(String pkg) {
-        for (Rule r : ALL) if (r.packages().contains(pkg)) return r;
+        return rule(ANDROID, pkg);
+    }
+    private static Rule rule(String root, String pkg) {
+        for (Rule r : APPDATA.equals(root) ? PRIVATE : ALL) if (r.packages().contains(pkg)) return r;
         throw new SecurityException("Unknown save package");
     }
     static SavePath base(String pkg) {
+        if (AZAHAR.contains(pkg)) return privateBase(pkg);
         return LEGACY.equals(pkg) ? parse(HOKKAIDO) : parse(DATA + "/" + pkg + "/" + rule(pkg).base());
     }
+    static SavePath privateBase(String pkg) {
+        return parse(PRIVATE_ID + pkg + "/" + rule(APPDATA, pkg).base());
+    }
     static String tree(String root) {
+        if (APPDATA.equals(root)) return PRIVATE_ID;
         if (ANDROID.equals(root)) return DATA;
         if (HOKKAIDO.equals(root)) return HOKKAIDO;
         throw new SecurityException("Unknown save root");
@@ -30,6 +39,7 @@ record SavePath(String root, String path) {
     static SavePath parse(String id) {
         if (HOKKAIDO.equals(id)) return new SavePath(HOKKAIDO, "");
         if (id != null && id.startsWith(HOKKAIDO + ":")) return new SavePath(HOKKAIDO, id.substring(HOKKAIDO.length() + 1));
+        if (id != null && id.startsWith(PRIVATE_ID)) return new SavePath(APPDATA, id.substring(PRIVATE_ID.length()));
         if (DATA.equals(id)) return new SavePath(ANDROID, "");
         if (id != null && id.startsWith(DATA + "/") && id.length() > DATA.length() + 1)
             return new SavePath(ANDROID, id.substring(DATA.length() + 1));
@@ -41,12 +51,14 @@ record SavePath(String root, String path) {
             for (String part : path.split("/", -1)) checkName(part);
             String pkg = packageOf(root, path);
             if (ANDROID.equals(root) && LEGACY.equals(pkg)) throw new SecurityException("Legacy tree only");
-            Rule rule = rule(pkg);
+            Rule rule = rule(root, pkg);
             String prefix = prefix(root, pkg);
             if (!under(prefix, path)) {
                 if (!under(path, prefix)) throw new SecurityException("Outside save base");
                 String rel = path.substring(prefix.isEmpty() ? 0 : prefix.length() + 1);
-                if (!rel.equals(MARKERS.get(pkg))) validate(rule, rel);
+                if (APPDATA.equals(root)) {
+                    if (!rel.equals(privateFile(rule, pkg))) throw new SecurityException("Outside private settings");
+                } else if (!rel.equals(MARKERS.get(pkg))) validate(rule, rel);
             }
         }
     }
@@ -79,11 +91,16 @@ record SavePath(String root, String path) {
         return HOKKAIDO.equals(root) ? LEGACY : path.split("/", 2)[0];
     }
     private static String prefix(String root, String pkg) {
-        return HOKKAIDO.equals(root) ? "" : pkg + "/" + rule(pkg).base();
+        return HOKKAIDO.equals(root) ? "" : pkg + "/" + rule(root, pkg).base();
     }
     String pkg() { return packageOf(root, path); }
-    Rule rule() { return rule(pkg()); }
+    Rule rule() { return rule(root, pkg()); }
+    boolean appdata() { return APPDATA.equals(root); }
+    private static String privateFile(Rule rule, String pkg) {
+        return rule.settings().get(0).replace("{pkg}", pkg);
+    }
     boolean installed(Context context) {
+        if (appdata() && android.os.Process.myUid() >= 100000) return false;
         try { return context.getPackageManager().getApplicationInfo(pkg(), 0).enabled; }
         catch (PackageManager.NameNotFoundException e) { return false; }
     }
@@ -95,8 +112,8 @@ record SavePath(String root, String path) {
     }
     long maxFile() { return legacy() ? Long.MAX_VALUE : rule().maxFile(); }
     boolean legacy() { return HOKKAIDO.equals(root); }
-    String absolute() { return LOWER + (legacy() ? "/" + LEGACY + "/files" : "") + (path.isEmpty() ? "" : "/" + path); }
-    String id() { return legacy() ? root + ":" + path : DATA + (path.isEmpty() ? "" : "/" + path); }
+    String absolute() { return (appdata() ? "/data/data" : LOWER) + (legacy() ? "/" + LEGACY + "/files" : "") + (path.isEmpty() ? "" : "/" + path); }
+    String id() { return appdata() ? PRIVATE_ID + path : legacy() ? root + ":" + path : DATA + (path.isEmpty() ? "" : "/" + path); }
     String name() { return path.isEmpty() ? root : path.substring(path.lastIndexOf('/') + 1); }
     SavePath child(String name) {
         checkName(name);
@@ -160,7 +177,7 @@ record SavePath(String root, String path) {
     }
     boolean profile() { return rule() == SWITCH && exact(List.of(PROFILE, USER), rel()); }
     SavePath title() { return !rel().isEmpty() && rule() == SWITCH ? unit() : null; }
-    boolean settings() { return !rel().isEmpty() && exact(rule().settings(), rel()); }
+    boolean settings() { return !rel().isEmpty() && (appdata() || exact(rule().settings(), rel())); }
     boolean createOnly() { return !rel().isEmpty() && exact(rule().createOnly(), rel()); }
     boolean presenceOnly() { return INSTALLED.equals(rel()) && rule().files().contains(INSTALLED); }
     boolean readable() {

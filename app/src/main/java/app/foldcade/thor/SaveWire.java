@@ -11,12 +11,13 @@ final class SaveWire {
     record Link(List<String> roots, List<String> trees, boolean clip) {
         boolean available(boolean hokkaidoInstalled, java.util.function.Supplier<SaveSession.Available> discovery) {
             if (roots.contains(SavePath.HOKKAIDO) && !hokkaidoInstalled) return false;
-            return !roots.contains(SavePath.ANDROID) || Arrays.asList(discovery.get().roots()).contains(SavePath.ANDROID);
+            return roots.stream().allMatch(SavePath.HOKKAIDO::equals)
+                || Arrays.asList(discovery.get().roots()).containsAll(roots);
         }
     }
     static Link link(String single, String[] requested) {
         String[] roots = requested == null ? new String[]{single} : requested;
-        if (roots.length == 0 || roots.length > 2) throw new SecurityException("Unknown save root");
+        if (roots.length == 0 || roots.length > 3) throw new SecurityException("Unknown save root");
         List<String> trees = new ArrayList<>();
         for (String root : roots) trees.add(SavePath.tree(root));
         return new Link(List.of(roots), trees, requested != null);

@@ -20,6 +20,8 @@ final class SaveSession {
     }
     record Request(Op op, SavePath path, String arg) {
         Request {
+            if (path.appdata() && op != Op.READ && op != Op.LIST && op != Op.STAT && op != Op.STATUS)
+                throw new SecurityException("Read-only settings");
             if (op == Op.COMMIT || op == Op.READ) {
                 if (!arg.matches("save-[0-9]+\\.tmp")) throw new SecurityException("Invalid staging file");
             }
@@ -99,11 +101,12 @@ final class SaveSession {
     private DataOutputStream out;
 
     record Available(List<SavePath> bases, boolean hokkaidoInstalled) {
-        String[] packages() { return bases.stream().map(SavePath::pkg).toArray(String[]::new); }
+        String[] packages() { return bases.stream().map(SavePath::pkg).distinct().toArray(String[]::new); }
         String[] roots() {
             List<String> roots = new ArrayList<>();
             if (hokkaidoInstalled) roots.add(SavePath.HOKKAIDO);
-            if (bases.stream().anyMatch(p -> !p.legacy())) roots.add(SavePath.ANDROID);
+            for (String root : List.of(SavePath.ANDROID, SavePath.APPDATA))
+                if (bases.stream().anyMatch(p -> root.equals(p.root()))) roots.add(root);
             return roots.toArray(String[]::new);
         }
     }

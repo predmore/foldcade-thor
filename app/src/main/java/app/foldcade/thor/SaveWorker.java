@@ -142,7 +142,7 @@ public final class SaveWorker {
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
         int uid;
-        try (Dir folder = Dir.walk(SavePath.LOWER + "/" + pkg)) {
+        try (Dir folder = Dir.walk((path.appdata() ? "/data/data" : SavePath.LOWER) + "/" + pkg)) {
             uid = Os.fstat(folder.fd.getFileDescriptor()).st_uid;
         }
         try (Dir folder = Dir.walk(base.absolute())) {
@@ -236,12 +236,18 @@ public final class SaveWorker {
     private Reply bases() {
         List<Entry> result = new ArrayList<>();
         for (SaveRules.Rule rule : SaveRules.ALL) for (String pkg : rule.packages()) {
-            SavePath path = SavePath.base(pkg);
-            try (Dir dir = Dir.walk(path.absolute())) {
-                result.add(entry(path, Os.fstat(dir.fd.getFileDescriptor())));
-            } catch (Exception ignored) { /* Missing or unsafe base. */ }
+            discover(result, SavePath.base(pkg));
+        }
+        for (SaveRules.Rule rule : SaveRules.PRIVATE) for (String pkg : rule.packages()) {
+            discover(result, SavePath.privateBase(pkg));
         }
         return new Reply(result, null);
+    }
+
+    private static void discover(List<Entry> result, SavePath path) {
+        try (Dir dir = Dir.walk(path.absolute())) {
+            result.add(entry(path, Os.fstat(dir.fd.getFileDescriptor())));
+        } catch (Exception ignored) { /* Missing or unsafe base. */ }
     }
 
     private static void checkPrefs(SettingFixes.Fix fix, String dest) throws Exception {
@@ -526,7 +532,7 @@ public final class SaveWorker {
                         try (Dir cache = cache()) {
                             String stage = cache.path + "/" + arg;
                             if (op == Op.COMMIT) publish(parent, dest, false, stage, path);
-                            else if (path.settings()) settings(dest, stage);
+                            else if (path.settings()) settings(dest, stage, path);
                             else copy(dest, stage);
                         }
                     }
@@ -577,12 +583,12 @@ public final class SaveWorker {
     private static Dir cache() throws Exception {
         return Dir.walk("/data/data/" + BuildConfig.APPLICATION_ID + "/cache");
     }
-    private static void settings(String source, String destination) throws Exception {
+    private static void settings(String source, String destination, SavePath path) throws Exception {
         try (ParcelFileDescriptor input = open(source, O_RDONLY);
              InputStream in = new FileInputStream(input.getFileDescriptor());
              ParcelFileDescriptor output = open(destination, O_WRONLY);
              OutputStream out = new FileOutputStream(output.getFileDescriptor())) {
-            out.write(SaveSettings.read(in, source));
+            out.write(SaveSettings.read(in, path));
         }
     }
     static void transfer(InputStream in, OutputStream out, long limit) throws IOException {

@@ -25,6 +25,11 @@
         <package android:name="com.explusalpha.NesEmu" />
         <package android:name="com.explusalpha.Snes9xPlus" />
         <package android:name="com.explusalpha.MdEmu" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.ra32" />
         <package android:name="app.foldcade" />
         <package android:name="app.foldcade.debug" />
     </queries>

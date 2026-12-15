@@ -57,7 +57,7 @@ public class SaveWireTest {
         SaveWire.Link link = SaveWire.link(null, new String[]{"android-data", "hokkaido"});
         assertEquals(List.of("primary:Android/data", "hokkaido"), link.trees());
         assertTrue(link.clip());
-        assertThrows(SecurityException.class, () -> SaveWire.link(null, new String[]{"android-data", "appdata"}));
+        assertThrows(SecurityException.class, () -> SaveWire.link(null, new String[]{"android-data", "unknown"}));
         assertThrows(SecurityException.class, () -> SaveWire.link(null, null));
         SaveSession.Available available = new SaveSession.Available(List.of(BASE,
             SavePath.base("aenu.aps3e"), SavePath.base("dev.lichii.android")), true);

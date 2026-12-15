@@ -64,7 +64,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
                 if (op != Op.LIST) throw new SecurityException("Virtual root");
                 List<Entry> children = new java.util.ArrayList<>();
                 for (SavePath base : c.saves.available(getContext()).bases())
-                    if (!base.legacy()) children.add(new Entry(path.child(base.pkg()), true, 0, 0));
+                    if (base.root().equals(path.root())) children.add(new Entry(path.child(base.pkg()), true, 0, 0));
                 return new Reply(children, null);
             }
             return c.saves.run(getContext(), request);
@@ -228,6 +228,17 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
 
         String[] packages = run(() -> controller().handle("state", null, null).getStringArray("savePackages"));
         report.append("savePackages (").append(packages.length).append(")\n");
+        for (String root : List.of(SavePath.ANDROID, SavePath.APPDATA)) {
+            for (Entry entry : execute(Op.LIST, SavePath.parse(SavePath.tree(root)), "").entries()) {
+                String pkg = entry.path().pkg();
+                if (entry.path().appdata()) {
+                    SavePath dir = SavePath.privateBase(pkg);
+                    for (Entry file : execute(Op.LIST, dir, "").entries()) debugSettings(file.path(), report);
+                } else if (SavePath.rule(pkg).settings().contains("retroarch.cfg")) {
+                    debugSettings(SavePath.base(pkg).child("retroarch.cfg"), report);
+                }
+            }
+        }
         for (String pkg : packages) {
             SavePath base = SavePath.base(pkg);
             String probe = switch (pkg) {
@@ -257,5 +268,15 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
             Log.i("FoldcadeThor", line);
             report.append(line).append('\n');
         }
+    }
+
+    private void debugSettings(SavePath path, StringBuilder report) {
+        String line = path.id();
+        try (var input = new ParcelFileDescriptor.AutoCloseInputStream(open(path, "r", null))) {
+            byte[] bytes = input.readAllBytes();
+            line += " bytes=" + bytes.length + " sha256=" + SettingFixes.hash(bytes);
+        } catch (Exception e) { line += " " + e; }
+        Log.i("FoldcadeThor", line);
+        report.append(line).append('\n');
     }
 }

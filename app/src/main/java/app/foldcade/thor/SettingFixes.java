@@ -77,7 +77,7 @@ final class SettingFixes {
                 file.replace("<pkg>", pkg));
         }
     }
-    static final Fix EX = new Fix("ex.launchNoState", SavePath.rule("com.explusalpha.GbcEmu").packages(),
+    static final Fix EX = new Fix("ex.launchNoState", SaveRules.EX,
         "files/config", Format.EX_CONFIG, 16010585, List.of("CFGKEY_AUTOSAVE_LAUNCH_MODE"), 98, 1);
     static final Fix MELON = new Fix("melonds.saveNotBesideRom", SavePath.rule("me.magnum.melonds").packages(),
         "shared_prefs/<pkg>_preferences.xml", Format.PREFS_XML, 40, List.of("use_rom_dir"), 0, 0);

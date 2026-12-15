@@ -33,7 +33,26 @@ final class SaveRules {
         of("nand/user", NAND, STORAGE, ACCOUNT, PROFILE, USER), of(), of(),
         of("org.yuzu.yuzu_emu.activities.EmulationActivity"), DEFAULT);
 
+    static final List<String> EX = of("com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.NesEmu",
+            "com.explusalpha.Snes9xPlus", "com.explusalpha.MdEmu");
+    private static final List<String> ARMS = of("com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2");
+    private static final List<String> PSP = of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold");
+    private static final List<String> MELON = of("me.magnum.melonds", "me.magnum.melonds.nightly");
+    static final List<String> AZAHAR = of("org.azahar_emu.azahar", "io.github.lime3ds.android");
+
+    private static Rule settings(List<String> packages, String base, String file) {
+        return new Rule(packages, base, of(), of(file), of(), of(), of(), of(), of(), of(), SettingFixes.LIMIT);
+    }
+
+    static final List<Rule> PRIVATE = of(
+        settings(AZAHAR, "shared_prefs", "{pkg}_preferences.xml"),
+        settings(MELON, "shared_prefs", "{pkg}_preferences.xml"),
+        settings(ARMS, "shared_prefs", "ARMSX2.xml"),
+        settings(PSP, "files", "memstick_dir.txt"),
+        settings(EX, "files", "config"));
+
     static final List<Rule> ALL = of(SWITCH,
+        settings(of("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"), "files", "retroarch.cfg"),
         new Rule(of("aenu.aps3e", "aenu.aps3e.premium"), "files/aps3e",
             of("config/config.yml", HOME + "/localusername", INSTALLED),
             of("config/vfs.yml", "config/default_config.yml"), of(),
@@ -51,18 +70,17 @@ final class SaveRules {
         new Rule(of("org.dolphinemu.dolphinemu"), "files", of(), of("Config/*.ini", "GameSettings/*.ini"), of(),
             of(new Unit("GC/{reg}/Card A/*.gci", Kind.FILE)), of("GC/{reg}/Card A"), of(), of(),
             of("org.dolphinemu.dolphinemu.activities.EmulationActivity"), DEFAULT),
-        new Rule(of("com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2"), "files", of(),
+        new Rule(ARMS, "files", of(),
             of("PCSX2-Android.ini", "armsx2-settings.json", "gamesettings/*"), of(),
             of(new Unit("memcards/*.ps2", Kind.EITHER)), of("memcards", "bios"), of("bios/*"), of(), of(), DEFAULT),
         new Rule(of("com.github.stenzek.duckstation"), "files", of(), of("settings.ini", "gamesettings/*.ini"),
             of(), of(new Unit("memcards/*.mcd", Kind.FILE)), of("memcards", "bios"), of("bios/*"), of(),
             of("com.github.stenzek.duckstation.EmulationActivity"), DEFAULT),
-        new Rule(of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"), "files", of(), of("PSP/SYSTEM/ppsspp.ini"),
+        new Rule(PSP, "files", of(), of("PSP/SYSTEM/ppsspp.ini"),
             of(), of(new Unit("PSP/SAVEDATA/*", Kind.DIRECTORY)), of("PSP", "PSP/SAVEDATA"), of(), of(), of(), DEFAULT),
-        new Rule(of("me.magnum.melonds", "me.magnum.melonds.nightly"), "files", of(), of(), of(),
+        new Rule(MELON, "files", of(), of(), of(),
             of(new Unit("saves/*.sav", Kind.FILE)), of("saves"), of(), of(),
             of("me.magnum.melonds.ui.emulator.EmulatorActivity"), DEFAULT),
-        new Rule(of("com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.NesEmu",
-            "com.explusalpha.Snes9xPlus", "com.explusalpha.MdEmu"), "files", of(), of(), of(),
+        new Rule(EX, "files", of(), of(), of(),
             of(new Unit("EmuEx/*/saves/*", Kind.EITHER)), of(), of(), of(), of(), DEFAULT));
 }
