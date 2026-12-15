@@ -98,6 +98,11 @@ final class DeviceController {
             // Parse every argument before any probe or root command.
             Fan fan = null; Lights lights = null; Panel panel = null; Screens screens = null; float brightness = 0;
             switch (method) {
+                case "firmware.status", "firmware.install" -> {
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return HokkaidoFirmware.handle(context, saves, method, arg, extras);
+                }
                 case GameNativeLibrary.METHOD -> {
                     if (arg != null || (extras != null && !extras.isEmpty()))
                         throw new Failure("bad_request", "Library takes no arguments");
@@ -222,6 +227,7 @@ final class DeviceController {
         if (GameNativeLibrary.uid(context) >= 0) caps.add(GameNativeLibrary.METHOD);
         EmulatorSettings.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
+        if (available.hokkaidoInstalled()) caps.add("firmware.hokkaido");
         String[] roots = available.roots();
         b.putStringArray("savePackages", available.packages());
         if (roots.length > 0) caps.add("saves");

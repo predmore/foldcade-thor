@@ -141,6 +141,27 @@ Android's FUSE files do, SELinux label and project ID, and appears with
 Failures are `bad_request`, `no_space`, `unsupported`, `missing`, `busy`,
 `no_root` and `failed`.
 
+## Hokkaido keys and firmware
+
+From 0.15.0, `firmware.hokkaido` is available with root and Hokkaido installed.
+The authenticated host calls `firmware.status` with `KEYS` or `FIRMWARE` as
+the argument. Only `ok=true` and `needed=true` invite a download.
+`firmware.install` takes the same argument and a single read-only regular
+file descriptor in `file`. The host checks the installer, signer, RomM
+file size and available checksum. The plugin checks the staged copy.
+
+- `KEYS` accepts up to 1 MiB of `name = hex` lines and links the file at
+  `keys/prod.keys` only if absent. Other key files are left alone.
+- `FIRMWARE` accepts a flat ZIP of 1–1,024 unique, nonempty `.nca` files,
+  up to 1 GiB compressed and expanded. The worker checks sizes and CRCs
+  while unpacking into a sibling folder. A single rename publishes it at
+  `nand/system/Contents/registered` only when missing or empty.
+
+Both locations are under `Android/data/dev.lichii.android/files`. The worker
+checks the package UID, refuses running Hokkaido processes, and uses the save
+bridge’s ownership, mode, SELinux and project ID rules. Banana Native uses
+neither location.
+
 ## GameNative library
 
 With root and `app.gamenative` enabled for Android user 0, the device provider

@@ -9,7 +9,10 @@ import java.util.concurrent.*;
 
 /** Owned by the device executor. Only the installed APK path ever enters a shell command. */
 final class SaveSession {
-    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE, DRIVER_WRITE }
+    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE, DRIVER_WRITE, FIRMWARE;
+        // Verifying project IDs on hundreds of NCAs takes longer than a single save operation.
+        int timeoutSeconds() { return this == FIRMWARE ? 60 : 30; }
+    }
     record Entry(SavePath path, boolean directory, long size, long modified) {
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(path.id()); out.writeBoolean(directory); out.writeLong(size); out.writeLong(modified);
@@ -37,6 +40,10 @@ final class SaveSession {
                 }
                 case BASES -> {
                     if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                }
+                case FIRMWARE -> {
+                    if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                    HokkaidoFirmware.Request.decode(arg);
                 }
                 case DRIVER_WRITE -> {
                     if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
@@ -71,10 +78,12 @@ final class SaveSession {
             return new Request(Op.valueOf(in.readUTF()), SavePath.parse(in.readUTF()), in.readUTF());
         }
     }
-    record Reply(List<Entry> entries, SaveBusy busy, SettingFixes.Snapshot snapshot) {
+    record Reply(List<Entry> entries, SaveBusy busy, SettingFixes.Snapshot snapshot, boolean needed) {
+        Reply(List<Entry> entries, SaveBusy busy, SettingFixes.Snapshot snapshot) { this(entries, busy, snapshot, false); }
         Reply(List<Entry> entries, SaveBusy busy) { this(entries, busy, null); }
         void send(DataOutputStream out) throws IOException {
             out.writeUTF("");
+            out.writeBoolean(needed);
             out.writeInt(entries.size());
             for (Entry e : entries) e.send(out);
             out.writeBoolean(snapshot != null);
@@ -87,6 +96,7 @@ final class SaveSession {
             }
         }
         static Reply receive(DataInputStream in) throws IOException {
+            boolean needed = in.readBoolean();
             List<Entry> entries = new ArrayList<>();
             for (int i = in.readInt(); i > 0; i--) entries.add(Entry.receive(in));
             SettingFixes.Snapshot snapshot = in.readBoolean() ? SettingFixes.Snapshot.receive(in) : null;
@@ -97,7 +107,7 @@ final class SaveSession {
                 busy = new SaveBusy(running, title.isEmpty() ? null : title, in.readBoolean(), in.readBoolean(),
                     in.readBoolean(), in.readBoolean(), in.readBoolean());
             }
-            return new Reply(entries, busy, snapshot);
+            return new Reply(entries, busy, snapshot, needed);
         }
     }
     /** The path isn't on disk. Providers report it as FileNotFoundException, as callers expect. */
@@ -146,7 +156,7 @@ final class SaveSession {
             out = new DataOutputStream(new BufferedOutputStream(child.getOutputStream()));
         }
         Process active = child;
-        ScheduledFuture<?> deadline = timer.schedule(() -> { active.destroyForcibly(); }, 30, TimeUnit.SECONDS);
+        ScheduledFuture<?> deadline = timer.schedule(() -> { active.destroyForcibly(); }, request.op().timeoutSeconds(), TimeUnit.SECONDS);
         try {
             request.send(out);
             String error = in.readUTF();

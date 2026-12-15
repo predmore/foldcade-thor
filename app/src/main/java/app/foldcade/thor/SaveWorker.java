@@ -26,7 +26,7 @@ public final class SaveWorker {
             Request request;
             try { request = Request.receive(in); } catch (EOFException e) { return; }
             Reply result;
-            SaveWorker worker = new SaveWorker(System.nanoTime() + DEADLINE_NANOS);
+            SaveWorker worker = new SaveWorker(System.nanoTime() + (request.op().timeoutSeconds() - 10L) * 1_000_000_000L);
             try { result = worker.execute(request); }
             catch (Exception e) {
                 out.writeUTF(worker.fixPublished ? "committed: settings verification failed" : missing(e) ? MISSING + request.path().id()
@@ -85,12 +85,11 @@ public final class SaveWorker {
         return new Entry(path, dir, s.st_size, s.st_mtim.tv_sec * 1000 + s.st_mtim.tv_nsec / 1000000);
     }
     /**
-     * The session gives up on a request after 30 s and kills the su client, but this process can
-     * outlive it. A write never lands after the caller was told it failed: publishing stops 20 s after
-     * the request arrives, which leaves room for su and app_process to start a fresh worker.
+     * The session gives up on a request after its timeout and kills the su client, but this process can
+     * outlive it. A write never lands after the caller was told it failed: publishing stops 10 s before
+     * the timeout, which leaves room for su and app_process to start a fresh worker.
      */
     static final String MISSING = "not_found: ";
-    private static final long DEADLINE_NANOS = 20_000_000_000L;
     private final long deadline;
     private SaveWorker(long deadline) { this.deadline = deadline; }
     private boolean fixPublished;
@@ -661,11 +660,118 @@ public final class SaveWorker {
         return new Reply(List.of(), null);
     }
 
+    private Reply firmware(HokkaidoFirmware.Request request) throws Exception {
+        requireStopped(HokkaidoFirmware.PKG, request.uid());
+        if (!"true".equals(SaveAttributes.command("/system/bin/getprop", "ro.fuse.bpf.is_running")))
+            throw new IllegalStateException("fuse");
+        String root = SavePath.LOWER + "/" + HokkaidoFirmware.PKG + "/files";
+        try (Dir files = Dir.walk(root)) {
+            return firmwareAt(files, request, request.item().parent);
+        }
+    }
+
+    private Reply firmwareAt(Dir parent, HokkaidoFirmware.Request request, String path) throws Exception {
+        if (Os.fstat(parent.fd.getFileDescriptor()).st_uid != request.uid()) throw new SecurityException();
+        boolean probe = request.stage().isEmpty();
+        if (!path.isEmpty()) {
+            String[] parts = path.split("/", 2);
+            String child = parent.path + "/" + parts[0];
+            if (stat(child) == null) {
+                if (probe) return new Reply(List.of(), null, null, true);
+                checkDeadline();
+                Os.mkdir(child, 0700);
+                try (Dir created = new Dir(child)) {
+                    SaveAttributes plan = SaveAttributes.plan(parent.fd, null, true, false);
+                    plan.inheritProject(created.fd);
+                    plan.apply(created.fd);
+                }
+            }
+            try (Dir next = new Dir(child)) {
+                return firmwareAt(next, request, parts.length == 1 ? "" : parts[1]);
+            }
+        }
+        HokkaidoFirmware item = request.item();
+        String dest = parent.path + "/" + item.name;
+        boolean needed;
+        if (item == HokkaidoFirmware.KEYS) needed = item.needed(names(parent.path));
+        else if (stat(dest) == null) needed = true;
+        else try (Dir registered = new Dir(dest)) { needed = item.needed(names(registered.path)); }
+        if (probe || !needed) return new Reply(List.of(), null, null, needed);
+
+        String tmp = parent.path + "/.foldcade-" + UUID.randomUUID();
+        try (Dir cache = cache(); ParcelFileDescriptor source = open(cache.path + "/" + request.stage(), O_RDONLY)) {
+            if (Os.fstat(source.getFileDescriptor()).st_size > item.limit) throw new IOException();
+            if (item == HokkaidoFirmware.KEYS) {
+                byte[] bytes = HokkaidoFirmware.keys(new FileInputStream(source.getFileDescriptor()));
+                try (ParcelFileDescriptor file = open(tmp, O_CREAT | O_EXCL | O_WRONLY)) {
+                    try {
+                        SaveAttributes plan = SaveAttributes.plan(parent.fd, null, false, false);
+                        plan.inheritProject(file);
+                        new FileOutputStream(file.getFileDescriptor()).write(bytes);
+                        plan.apply(file);
+                        Os.fsync(file.getFileDescriptor());
+                        requireStopped(HokkaidoFirmware.PKG, request.uid());
+                        unchanged(tmp, file);
+                        checkDeadline();
+                        Os.link(tmp, dest);
+                    } finally { Os.remove(tmp); }
+                }
+            } else {
+                try (var zip = new java.util.zip.ZipFile("/proc/self/fd/" + source.getFd())) {
+                    publishFirmware(zip, request.uid(), parent, tmp, dest);
+                }
+            }
+            Os.fsync(parent.fd.getFileDescriptor());
+        }
+        return new Reply(List.of(), null);
+    }
+
+    // rename(2) can replace an empty directory but never one with even a single entry.
+    private void publishFirmware(java.util.zip.ZipFile zip, int uid, Dir parent, String tmp, String dest) throws Exception {
+        var entries = HokkaidoFirmware.entries(zip);
+        List<String> created = new ArrayList<>();
+        boolean published = false;
+        Os.mkdir(tmp, 0700);
+        try (Dir dir = new Dir(tmp)) {
+            try {
+                SaveAttributes folder = SaveAttributes.plan(parent.fd, null, true, false);
+                folder.inheritProject(dir.fd);
+                SaveAttributes files = SaveAttributes.plan(parent.fd, null, false, false);
+                for (var entry : entries) {
+                    checkDeadline();
+                    String path = dir.path + "/" + entry.getName();
+                    try (InputStream in = zip.getInputStream(entry);
+                         ParcelFileDescriptor file = open(path, O_CREAT | O_EXCL | O_WRONLY)) {
+                        created.add(path);
+                        files.inheritProject(file);
+                        HokkaidoFirmware.copy(in, new FileOutputStream(file.getFileDescriptor()), entry.getSize(), entry.getCrc());
+                        files.apply(file);
+                        Os.fsync(file.getFileDescriptor());
+                    }
+                }
+                requireStopped(HokkaidoFirmware.PKG, uid);
+                folder.apply(dir.fd);
+                Os.fsync(dir.fd.getFileDescriptor());
+                unchanged(tmp, dir.fd);
+                checkDeadline();
+                Os.rename(tmp, dest);
+                published = true;
+            } finally {
+                if (!published) {
+                    for (String path : created) Os.remove(path);
+                    unchanged(tmp, dir.fd);
+                    Os.remove(tmp);
+                }
+            }
+        }
+    }
+
     private Reply execute(Request request) throws Exception {
         SavePath path = request.path();
         Op op = request.op();
         if (op == Op.BASES) return bases();
         if (op == Op.FIX_READ || op == Op.FIX_WRITE) return fix(request);
+        if (op == Op.FIRMWARE) return firmware(HokkaidoFirmware.Request.decode(request.arg()));
         if (op == Op.DRIVER_WRITE) return driver(GpuDrivers.Write.decode(request.arg()));
         if (path.pkg().isEmpty()) throw new SecurityException("Virtual root");
         base = SavePath.base(path.pkg());
