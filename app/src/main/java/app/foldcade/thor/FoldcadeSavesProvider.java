@@ -231,7 +231,10 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         for (String root : List.of(SavePath.ANDROID, SavePath.APPDATA)) {
             for (Entry entry : execute(Op.LIST, SavePath.parse(SavePath.tree(root)), "").entries()) {
                 String pkg = entry.path().pkg();
-                if (entry.path().appdata()) {
+                if (entry.path().rule() == SaveRules.M64) {
+                    SavePath prefs = entry.path().child("shared_prefs").child(pkg + "_preferences.xml");
+                    debugSettings(prefs, report);
+                } else if (entry.path().appdata()) {
                     SavePath dir = SavePath.privateBase(pkg);
                     for (Entry file : execute(Op.LIST, dir, "").entries()) debugSettings(file.path(), report);
                 } else if (SavePath.rule(pkg).settings().contains("retroarch.cfg")) {
@@ -252,7 +255,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
                 case "com.github.stenzek.duckstation" -> "settings.ini";
                 case "com.flycast.emulator" -> "data";
                 case "me.magnum.melonds", "me.magnum.melonds.nightly" -> "saves";
-                default -> "";
+                default -> base.rule() == SaveRules.M64 ? "GameData" : "";
             };
             String line = pkg + " " + probe;
             try {

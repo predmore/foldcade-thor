@@ -19,7 +19,7 @@ final class SaveSettings {
         byte[] bytes = bounded(in);
         return switch (path.name()) {
             case "config", "memstick_dir.txt" -> bytes;
-            default -> PreferenceFilter.filter(decode(bytes));
+            default -> PreferenceFilter.filter(decode(bytes), path.rule() == SaveRules.M64_PREFS);
         };
     }
 

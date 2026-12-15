@@ -15,6 +15,7 @@ public class AppDataTest {
 
     @Test public void onlyTheExactPrivateFileIsReadable() {
         for (SaveRules.Rule rule : SaveRules.PRIVATE) for (String pkg : rule.packages()) {
+            if (rule == SaveRules.M64) continue; // Mixed private access is covered below.
             String rel = switch (pkg) {
                 case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "shared_prefs/ARMSX2.xml";
                 case "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "files/memstick_dir.txt";
@@ -44,6 +45,87 @@ public class AppDataTest {
                     rel + "/child", rel + "/../other", "files/config", "shared_prefs/ARMSX2.xml", "files/memstick_dir.txt"))
                 if (!other.equals(rel)) assertThrows(prefix + other, SecurityException.class, () -> SavePath.parse(prefix + other));
             assertThrows(SecurityException.class, () -> SavePath.parse(SavePath.DATA + "/" + pkg + "/" + rel));
+        }
+    }
+
+    @Test public void mupenOnlyAllowsGameDataFilesAndTheirExactParents() {
+        String hash = "0123456789abcdef0123456789ABCDEF";
+        for (String pkg : SaveRules.M64.packages()) {
+            String prefix = "appdata:" + pkg + "/";
+            SavePath base = SavePath.base(pkg);
+            assertEquals(prefix + "files", base.id());
+            assertFalse(base.creatableFolder());
+            assertTrue(base.acceptsFolders());
+            new Request(Op.STATUS, base, "");
+            SavePath data = base.child("GameData");
+            for (String game : List.of(hash, "FOLDCADE TEST (U) " + hash, "FOLDCADE TEST E " + hash)) {
+                SavePath folder = data.child(game);
+                for (SavePath dir : List.of(data, folder, folder.child("SramData"))) {
+                    new Request(Op.MKDIR, dir, "");
+                    assertTrue(dir.acceptsFolders());
+                    assertFalse(dir.writable());
+                    assertFalse(dir.readable());
+                    assertThrows(SecurityException.class, () -> new Request(Op.DELETE, dir, ""));
+                    for (String ext : List.of("eep", "sra", "fla", "mpk")) {
+                        SavePath save = dir.child("Game (USA)." + ext);
+                        assertEquals(save, save.unit());
+                        assertEquals(save, SaveWire.scope(base, save.id(), null));
+                        assertFalse(save.settings());
+                        assertFalse(save.permits(true));
+                        for (Op op : List.of(Op.CREATE, Op.READ, Op.CHECK, Op.COMMIT, Op.DELETE))
+                            new Request(op, save, "save-1.tmp");
+                        new Request(Op.RENAME, save, "other.eep");
+                        assertThrows(SecurityException.class, () -> new Request(Op.RENAME, save, "other.ini"));
+                        assertThrows(SecurityException.class, () -> new Request(Op.FIX_WRITE, save, ""));
+                        assertThrows(SecurityException.class, () -> save.child("another.eep"));
+                        assertTrue(SaveBusy.matchesFd(save.absolute(), base));
+                        assertTrue(SaveBusy.matchesFd(save.absolute().replace("/data/data/", "/data/user/0/"), save));
+                        assertFalse(SaveBusy.matchesFd(dir.child("other.eep").absolute(), save));
+                    }
+                }
+            }
+            for (String rel : List.of("databases", "lib", "code_cache", "shared_prefs/other.xml",
+                    "shared_prefs/" + pkg + "_preferences.xml.bak", "files/config", "files/private.eep",
+                    "files/GameData/.eep", "files/GameData/game.sav", "files/GameData/Game.eep.bak",
+                    "files/GameData/other/game.eep", "files/GameData/SramData/game.eep",
+                    "files/GameData/" + hash + "/SlotSaves/a.eep", "files/GameData/" + hash + "/SramData/a.ini",
+                    "files/GameData/" + hash + "/SramData/extra/game.sra", "files/GameData/../a.eep"))
+                assertThrows(rel, SecurityException.class, () -> SavePath.parse(prefix + rel));
+            assertThrows(SecurityException.class, () -> SavePath.parse(SavePath.DATA + "/" + pkg + "/files/GameData"));
+        }
+    }
+
+    @Test public void mupenGameActivityOrAnOpenSaveBlocksWrites() {
+        for (String pkg : SaveRules.M64.packages()) {
+            SavePath base = SavePath.base(pkg);
+            String component = pkg + "/paulscode.android.mupen64plusae.game.GameActivity";
+            String dump = "ActivityRecord{abc u0 " + component + " t42}";
+            boolean playing = base.rule().activities().stream()
+                .anyMatch(name -> SaveBusy.activityOpen(dump, pkg + "/" + name));
+            SaveBusy idle = new SaveBusy(false, null, false, false);
+            assertThrows(IllegalStateException.class, () -> idle.withSignals(playing, false, true).check(true));
+            SavePath file = base.child("GameData").child("Game.eep");
+            boolean open = SaveBusy.matchesFd(file.absolute() + " (deleted)", file);
+            assertThrows(IllegalStateException.class, () -> idle.withSignals(false, open, false).check(true));
+            idle.withSignals(false, false, true).check(true);
+        }
+    }
+
+    @Test public void mupenOnlyReturnsTheLayoutBoolean() throws Exception {
+        for (String pkg : SaveRules.M64.packages()) {
+            SavePath prefs = SavePath.parse("appdata:" + pkg + "/shared_prefs/" + pkg + "_preferences.xml");
+            assertTrue(prefs.settings());
+            new Request(Op.READ, prefs, "save-1.tmp");
+            for (Op op : List.of(Op.MKDIR, Op.CREATE, Op.DELETE, Op.COMMIT, Op.CHECK, Op.RENAME, Op.FIX_WRITE))
+                assertThrows(SecurityException.class, () -> new Request(op, prefs, "save-1.tmp"));
+            String flag = "<boolean name=\"useFlatGameDataPath\" value=\"true\"/>";
+            assertEquals("<map>" + flag + "</map>", filtered(prefs,
+                "<map token=\"private\"><string name=\"other\">hidden</string>" + flag
+                + "<set name=\"password\">" + flag + "</set></map>"));
+            assertEquals("<map></map>", filtered(prefs, "<map/>"));
+            for (String bad : List.of("<!DOCTYPE map><map/>", "<map>" + flag + flag + "</map>",
+                    "<map>" + flag.replace("true", "secret") + "</map>"))
+                assertThrows(IOException.class, () -> filtered(prefs, bad));
         }
     }
 

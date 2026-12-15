@@ -44,7 +44,17 @@ final class SaveRules {
         return new Rule(packages, base, of(), of(file), of(), of(), of(), of(), of(), of(), SettingFixes.LIMIT);
     }
 
-    static final List<Rule> PRIVATE = of(
+    static final Rule M64 = new Rule(of("org.mupen64plusae.v3.fzurita", "org.mupen64plusae.v3.fzurita.pro",
+            "org.mupen64plusae.v3.fzurita.amazon", "org.mupen64plusae.v3.alpha"),
+        "files", of(), of(), of(),
+        of(new Unit("GameData/{n64Save}", Kind.FILE),
+            new Unit("GameData/{n64Game}/{n64Save}", Kind.FILE),
+            new Unit("GameData/{n64Game}/SramData/{n64Save}", Kind.FILE)),
+        of("GameData", "GameData/{n64Game}", "GameData/{n64Game}/SramData"), of(), of(),
+        of("paulscode.android.mupen64plusae.game.GameActivity"), DEFAULT);
+    static final Rule M64_PREFS = settings(M64.packages(), "shared_prefs", "{pkg}_preferences.xml");
+
+    static final List<Rule> PRIVATE = of(M64,
         settings(AZAHAR, "shared_prefs", "{pkg}_preferences.xml"),
         settings(MELON, "shared_prefs", "{pkg}_preferences.xml"),
         settings(ARMS, "shared_prefs", "ARMSX2.xml"),

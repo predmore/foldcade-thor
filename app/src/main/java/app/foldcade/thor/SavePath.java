@@ -24,7 +24,7 @@ record SavePath(String root, String path) {
         throw new SecurityException("Unknown save package");
     }
     static SavePath base(String pkg) {
-        if (AZAHAR.contains(pkg)) return privateBase(pkg);
+        if (AZAHAR.contains(pkg) || M64.packages().contains(pkg)) return privateBase(pkg);
         return LEGACY.equals(pkg) ? parse(HOKKAIDO) : parse(DATA + "/" + pkg + "/" + rule(pkg).base());
     }
     static SavePath privateBase(String pkg) {
@@ -51,12 +51,12 @@ record SavePath(String root, String path) {
             for (String part : path.split("/", -1)) checkName(part);
             String pkg = packageOf(root, path);
             if (ANDROID.equals(root) && LEGACY.equals(pkg)) throw new SecurityException("Legacy tree only");
-            Rule rule = rule(root, pkg);
-            String prefix = prefix(root, pkg);
+            Rule rule = rule(root, pkg, path);
+            String prefix = prefix(root, pkg, path);
             if (!under(prefix, path)) {
                 if (!under(path, prefix)) throw new SecurityException("Outside save base");
                 String rel = path.substring(prefix.isEmpty() ? 0 : prefix.length() + 1);
-                if (APPDATA.equals(root)) {
+                if (APPDATA.equals(root) && rule != M64) {
                     if (!rel.equals(privateFile(rule, pkg))) throw new SecurityException("Outside private settings");
                 } else if (!rel.equals(MARKERS.get(pkg))) validate(rule, rel);
             }
@@ -90,11 +90,15 @@ record SavePath(String root, String path) {
     private static String packageOf(String root, String path) {
         return HOKKAIDO.equals(root) ? LEGACY : path.split("/", 2)[0];
     }
-    private static String prefix(String root, String pkg) {
-        return HOKKAIDO.equals(root) ? "" : pkg + "/" + rule(root, pkg).base();
+    private static Rule rule(String root, String pkg, String path) {
+        Rule rule = rule(root, pkg);
+        return rule == M64 && under(path, pkg + "/shared_prefs") ? M64_PREFS : rule;
+    }
+    private static String prefix(String root, String pkg, String path) {
+        return HOKKAIDO.equals(root) ? "" : pkg + "/" + rule(root, pkg, path).base();
     }
     String pkg() { return packageOf(root, path); }
-    Rule rule() { return rule(root, pkg()); }
+    Rule rule() { return rule(root, pkg(), path); }
     boolean appdata() { return APPDATA.equals(root); }
     private static String privateFile(Rule rule, String pkg) {
         return rule.settings().get(0).replace("{pkg}", pkg);
@@ -107,7 +111,7 @@ record SavePath(String root, String path) {
     String rel() {
         if (legacy()) return path;
         if (path.isEmpty()) return "";
-        String prefix = prefix(root, pkg());
+        String prefix = prefix(root, pkg(), path);
         return path.length() <= prefix.length() ? "" : path.substring(prefix.length() + 1);
     }
     long maxFile() { return legacy() ? Long.MAX_VALUE : rule().maxFile(); }
@@ -138,6 +142,9 @@ record SavePath(String root, String path) {
             // Flycast getVmuPath replaces invalid characters in the 10-byte IP.BIN product number.
             case "{vmuA1}" -> name.matches("[^ /\\\\:*?|<>\"]{1,10}_vmu_save_A1[.]bin")
                 && name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 10 + "_vmu_save_A1.bin".length();
+            case "{n64Save}" -> name.matches(".+[.](eep|sra|fla|mpk)");
+            // GamePrefs.getGameDataPath uses a sanitized header, country symbol and MD5.
+            case "{n64Game}" -> name.matches("(?:[^*?|<>\":]* (?:[(](?:Unknown|Demo|Beta|JU|JK|[GUFIJKSAE])[)]|[A-Z]) )?[a-fA-F0-9]{32}");
             case "{reg}" -> name.matches("USA|EUR|JAP");
             case "{uuid}" -> name.matches("[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");
             default -> token.startsWith("*.") ? name.toLowerCase(Locale.ROOT).endsWith(token.substring(1)) : name.equals(token);
@@ -180,7 +187,7 @@ record SavePath(String root, String path) {
     }
     boolean profile() { return rule() == SWITCH && exact(List.of(PROFILE, USER), rel()); }
     SavePath title() { return !rel().isEmpty() && rule() == SWITCH ? unit() : null; }
-    boolean settings() { return !rel().isEmpty() && (appdata() || exact(rule().settings(), rel())); }
+    boolean settings() { return !rel().isEmpty() && (appdata() ? rule() != M64 : exact(rule().settings(), rel())); }
     boolean createOnly() { return !rel().isEmpty() && exact(rule().createOnly(), rel()); }
     boolean presenceOnly() { return INSTALLED.equals(rel()) && rule().files().contains(INSTALLED); }
     boolean readable() {
@@ -200,7 +207,7 @@ record SavePath(String root, String path) {
     void requireWritable() { if (!writable()) throw new SecurityException("Read-only save path"); }
     boolean creatableFolder() { return !rel().isEmpty() && exact(rule().creatable(), rel()); }
     boolean acceptsFolders() {
-        if (pkg().isEmpty() || !under(path, prefix(root, pkg()))) return false;
+        if (pkg().isEmpty() || !under(path, prefix(root, pkg(), path))) return false;
         if (writable()) return permits(true);
         return Stream.of(rule().creatable().stream(), rule().createOnly().stream(), rule().units().stream().map(Unit::pattern))
             .flatMap(s -> s).anyMatch(p -> match(p, rel()) == Match.ANCESTOR &&
