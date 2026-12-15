@@ -195,11 +195,11 @@ The system picker sees no roots.
   packages and allowed paths appear. Debug uses `app.foldcade.thor.debug.saves`.
 - `content://app.foldcade.thor.saves/tree/hokkaido` keeps IDs like
   `hokkaido:config/config.ini`. Hokkaido never appears in either other tree.
-- From 0.7.0, `content://app.foldcade.thor.saves/tree/appdata%3A` exposes
+- From 0.8.0, `content://app.foldcade.thor.saves/tree/appdata%3A` exposes
   read-only save settings for Android user 0. IDs start with `appdata:<package>/`.
   Only the listed files and their parents appear, even with a write grant.
 
-### Save locations in 0.7.0
+### Save locations in 0.8.0
 
 In `appdata`, Azahar and melonDS use `shared_prefs/<package>_preferences.xml`,
 ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP uses `files/memstick_dir.txt`
@@ -372,7 +372,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.7.0 in `app/build.gradle.kts`.
+`versionName` is 0.8.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one
