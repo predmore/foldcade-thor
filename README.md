@@ -144,9 +144,10 @@ A successful reply has `ok=true`, `state` (right, wrong, missing, shadowed or un
 files are never created. Unknown versions below the minimum, malformed records,
 duplicate launch modes and unknown enum values are never edited.
 
-From 0.6.0, the five fixes after EX can switch save containers. A relevant
-per-game override returns `shadowed` and blocks edits. The plugin never moves
-saves. It reports `stranded=true` for a nonempty default DuckStation shared
+From 0.7.0, the five fixes after EX can switch save containers. A relevant
+per-game override returns `shadowed` on status or apply. It blocks setup.
+Restore can still undo the global change and leaves the override alone.
+The plugin never moves saves. It reports `stranded=true` for a nonempty default DuckStation shared
 card or Dolphin Slot A raw card and waits for an explicit `again=true` tap.
 
 For automatic apply, Foldcade must also check for melonDS saves beside ROMs,
@@ -356,7 +357,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.6.0 in `app/build.gradle.kts`.
+`versionName` is 0.7.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

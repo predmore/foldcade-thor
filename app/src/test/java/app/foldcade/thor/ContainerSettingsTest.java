@@ -90,6 +90,42 @@ public class ContainerSettingsTest {
         assertFalse(((SettingsIni) parse(DOLPHIN, "[Other]\nSlotA=1")).override());
     }
 
+    @Test public void onlyGameInisTolerateNonSettingsOutsideTheCardSection() {
+        String cheats = "[Gecko]\n$Example\n01234567 89ABCDEF\n[OnFrame]\n$Patch\n";
+        String bindings = "[Pad1]\nCross=Button1\nCross=Button2\n";
+        assertNull(parse(DOLPHIN, cheats));
+        assertNull(parse(DUCK, bindings));
+        assertFalse(((SettingsIni) DOLPHIN.parseOverride(cheats.getBytes(UTF_8))).override());
+        assertFalse(((SettingsIni) DUCK.parseOverride(bindings.getBytes(UTF_8))).override());
+        assertTrue(((SettingsIni) DOLPHIN.parseOverride((cheats + "[core]\nSlotA=1").getBytes(UTF_8))).override());
+        assertTrue(((SettingsIni) DUCK.parseOverride(("[MemoryCards]\nCard1Type=Shared\n" + bindings)
+            .getBytes(UTF_8))).override());
+        assertNull(DOLPHIN.parseOverride((cheats + "[Core]\nSlotA").getBytes(UTF_8)));
+        assertNull(DUCK.parseOverride((bindings + "[MemoryCards]\nCard1Type=Shared\nCard1Type=None").getBytes(UTF_8)));
+        assertNull(RETRO.parseOverride("#include \"other.cfg\"".getBytes(UTF_8)));
+    }
+
+    @Test public void perGameCardBlocksSetupButLeavesGlobalRestoreAvailable() throws Exception {
+        String xml = "<map><boolean name='memcard.perGame' value='false'/>"
+            + "<string name='config.game.A'>{&quot;memoryCardSlot1Filename&quot;:&quot;a.ps2&quot;}</string></map>";
+        Config current = parse(ARMS, xml);
+        for (String expected : List.of("", hash(current.data()))) {
+            Operation apply = new Operation(ARMS, "com.armsx2", 10136, Operation.APPLY, expected, true);
+            Operation restore = new Operation(ARMS, "com.armsx2", 10136, 1, expected, false);
+            assertTrue(SaveWorker.shadowed(apply, current));
+            assertFalse(SaveWorker.shadowed(restore, current));
+            assertArrayEquals(xml.replace("false", "true").getBytes(UTF_8),
+                current.restore(restore.inverse(), ARMS.target()));
+        }
+    }
+
+    @Test public void dolphinRequiresDefaultRawCardNames() {
+        String core = "[Core]\nSlotA=1\nMemoryCardSize = ";
+        assertNotNull(parse(DOLPHIN, core + "-1"));
+        assertNotNull(parse(DOLPHIN, core + "-1 ; default"));
+        for (String size : List.of("0", "4", "unknown", "")) assertNull(parse(DOLPHIN, core + size));
+    }
+
     @Test public void iniPreservesSpacingCommentsLineEndingsAndUnrelatedLaterEdits() {
         String duck = "\ufeff[MemoryCards]\r\n  Card1Type = Shared  ; keep\r\n[Other]\r\nCard1Type=Shared";
         roundTrip(DUCK, duck, duck.replaceFirst("Shared", "PerGameTitle"));

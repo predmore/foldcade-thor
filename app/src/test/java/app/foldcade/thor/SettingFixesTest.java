@@ -19,10 +19,12 @@ public class SettingFixesTest {
 
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
         assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO), ALL);
-        assertEquals(Format.EX_CONFIG, EX.format());
-        assertEquals("files/config", EX.file());
-        assertEquals(98, EX.recordId());
-        assertEquals(1, EX.target());
+        assertDestination(EX, "files/config", Format.EX_CONFIG, 98, 1);
+        assertDestination(MELON, "shared_prefs/<pkg>_preferences.xml", Format.PREFS_XML, 0, 0);
+        assertDestination(ARMS, "shared_prefs/ARMSX2.xml", Format.PREFS_XML, 0, 0);
+        assertDestination(DUCK, "files/settings.ini", Format.INI, 0, 0);
+        assertDestination(DOLPHIN, "files/Config/Dolphin.ini", Format.INI, 0, 0);
+        assertDestination(RETRO, "files/retroarch.cfg", Format.CFG, 0, 0);
         assertEquals(Set.of(GBC, "com.explusalpha.GbaEmu", "com.explusalpha.NesEmu",
             "com.explusalpha.MdEmu", "com.explusalpha.Snes9xPlus"), Set.copyOf(EX.packages()));
         assertEquals(Set.of("com.armsx2", "com.armsx2.nightly"), Set.copyOf(ARMS.packages()));
@@ -45,6 +47,13 @@ public class SettingFixesTest {
         assertNull(find(EX.id(), GBC + "/../"));
         assertNull(find("ex.saveAppFolder", GBC));
         assertNull(find(EX.id(), null));
+    }
+
+    private static void assertDestination(Fix fix, String file, Format format, int record, int target) {
+        assertEquals(file, fix.file());
+        assertEquals(format, fix.format());
+        assertEquals(record, fix.recordId());
+        assertEquals(target, fix.target());
     }
 
     private static byte[] bytes(int... values) {

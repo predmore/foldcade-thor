@@ -24,7 +24,7 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
         return fix == DUCK && value == CARDS.indexOf("PerGameFileTitle");
     }
 
-    static SettingsIni parse(Fix fix, byte[] data, String text) {
+    static SettingsIni parse(Fix fix, byte[] data, String text, String overrideSection) {
         Set<String> sections = new HashSet<>(), seen = new HashSet<>();
         List<Field> fields = new ArrayList<>();
         String section = "";
@@ -47,9 +47,12 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
                 Matcher m = SECTION.matcher(trimmed);
                 if (fix == RETRO || !m.matches()) return null;
                 section = m.group(1).trim().toLowerCase(Locale.ROOT);
+                if (overrideSection != null && !section.equalsIgnoreCase(overrideSection)) continue;
                 if (section.isEmpty() || !sections.add(section)) return null;
                 continue;
             }
+            // Game INIs can contain patch instructions and repeated controller bindings.
+            if (overrideSection != null && !section.equalsIgnoreCase(overrideSection)) continue;
             int equals = line.indexOf('=');
             if (equals < 1 || (fix != RETRO && section.isEmpty())) return null;
             String key = line.substring(0, equals).trim();
@@ -59,6 +62,11 @@ record SettingsIni(Fix fix, byte[] data, String text, List<Field> fields, int va
             String raw = line.substring(from);
             if (fix == DOLPHIN && (key.equalsIgnoreCase("GCIFolderAPath") || key.equalsIgnoreCase("MemcardAPath"))
                     && !raw.isBlank()) return null;
+            if (fix == DOLPHIN && section.equals("core") && key.equalsIgnoreCase("MemoryCardSize")) {
+                // Non-default sizes add a suffix to the raw card names our probes check.
+                Matcher size = LITERAL.matcher(raw);
+                if (!size.matches() || !size.group(1).equals("-1")) return null;
+            }
             if (fix == DUCK && section.equals("memorycards") && !raw.isBlank()) {
                 if (key.equalsIgnoreCase("Directory")) directory = true;
                 if (key.equalsIgnoreCase("Card1Path")) directory = true;

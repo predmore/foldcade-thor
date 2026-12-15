@@ -278,7 +278,10 @@ public final class SaveWorker {
     }
 
     // No game identifier is supplied by the caller. Any relevant override prevents global setup.
-    private static boolean shadowed(Fix fix, Config config, String pkg) throws Exception {
+    static boolean shadowed(Operation op, Config config) throws Exception {
+        if (op.inverse() != Operation.APPLY) return false;
+        Fix fix = op.fix();
+        String pkg = op.pkg();
         if (!fix.external()) return config.shadowed();
         String files = SavePath.LOWER + "/" + pkg + "/files";
         SettingsIni ini = (SettingsIni) config;
@@ -310,7 +313,7 @@ public final class SaveWorker {
             if (--budget[0] < 0) throw new IOException("Too many overrides");
             byte[] bytes = configBytes(dir.path + "/" + name);
             if ((budget[1] -= bytes.length) < 0) throw new IOException("Oversized overrides");
-            if (!(fix.parse(bytes) instanceof SettingsIni ini)) throw new IOException("Invalid override");
+            if (!(fix.parseOverride(bytes) instanceof SettingsIni ini)) throw new IOException("Invalid override");
             if (ini.override()) return true;
         }
         return false;
@@ -350,7 +353,7 @@ public final class SaveWorker {
                 boolean risk = false;
                 if (config != null) {
                     try {
-                        if (shadowed(fix, config, pkg)) {
+                        if (shadowed(op, config)) {
                             if (write) throw new IllegalStateException("busy: game override");
                             return new Reply(List.of(), null, Snapshot.unavailable("shadowed"));
                         }
@@ -414,7 +417,7 @@ public final class SaveWorker {
                 if (!Arrays.equals(configBytes(dest), data)) throw new IllegalStateException("busy: settings changed");
                 requireStopped(pkg, op.uid());
                 Config config = op.fix().parse(data);
-                if (shadowed(op.fix(), config, pkg) || (op.inverse() == Operation.APPLY && !op.confirmed()
+                if (shadowed(op, config) || (op.inverse() == Operation.APPLY && !op.confirmed()
                         && stranded(op.fix(), config, pkg))) throw new IllegalStateException("busy: settings changed");
                 requireStopped(pkg, op.uid());
                 checkPrefs(op.fix(), dest);

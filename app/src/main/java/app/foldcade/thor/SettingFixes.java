@@ -24,7 +24,15 @@ final class SettingFixes {
     // Inverses are bounded enum indices, EX record values or a mask of changed CFG flags.
     record Fix(String id, List<String> packages, String file, Format format, long minVersionCode,
                List<String> keys, int recordId, int target) {
-        Config parse(byte[] data) {
+        Config parse(byte[] data) { return parse(data, null); }
+
+        Config parseOverride(byte[] data) {
+            // Each INI fix owns a single section. RetroArch CFG files have no sections.
+            String key = keys.get(0);
+            return parse(data, format == Format.INI ? key.substring(0, key.indexOf('.')) : null);
+        }
+
+        private Config parse(byte[] data, String overrideSection) {
             if (data.length > LIMIT) return null;
             if (format == Format.EX_CONFIG) return ExConfig.parse(data, recordId);
             try {
@@ -32,7 +40,7 @@ final class SettingFixes {
                     .decode(java.nio.ByteBuffer.wrap(data)).toString();
                 if (text.indexOf(0) >= 0) return null;
                 return format == Format.PREFS_XML ? PrefsXml.parse(this, data, text)
-                    : SettingsIni.parse(this, data, text);
+                    : SettingsIni.parse(this, data, text, overrideSection);
             } catch (java.nio.charset.CharacterCodingException e) { return null; }
         }
 
