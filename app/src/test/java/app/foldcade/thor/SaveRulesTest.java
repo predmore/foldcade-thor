@@ -108,7 +108,7 @@ public class SaveRulesTest {
             assertFalse(base.writable());
             deny(pkg, "../files", "/save", "cache/a", ".foldcade-staging", "files/../../");
         }
-        assertEquals(27, packages.size());
+        assertEquals(28, packages.size());
         for (String id : List.of("primary:Android/data/", "primary:Android/dataXYZ", "primary:Android/data/dev.lichii.android",
                 "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:/", "android-data"))
             assertThrows(SecurityException.class, () -> SavePath.parse(id));
