@@ -96,11 +96,32 @@ public final class SaveWorker {
     private SavePath base;
     private SaveBusy game;
     private String locks;
+    // Swap2-Native 0.2.5-beta, GameActivity.saveDir and SaveStore. A picked
+    // folder supersedes this one. Never follow it, or split a two-part save.
+    private void checkSwapSave(SavePath title) throws Exception {
+        try (Dir prefs = Dir.walk("/data/data/" + title.pkg() + "/shared_prefs")) {
+            String file = prefs.path + "/launcher.xml";
+            StructStat entry = stat(file);
+            if (stat(file + ".bak") != null || entry != null &&
+                    (!S_ISREG(entry.st_mode) || entry.st_uid != Os.fstat(prefs.fd.getFileDescriptor()).st_uid ||
+                    !PrefsXml.defaultSwapSave(configBytes(file), title.name())))
+                throw new IllegalStateException("busy: cannot verify default save");
+        } catch (Exception e) {
+            throw new IllegalStateException("busy: cannot verify save settings", e);
+        }
+    }
+
     private SaveBusy busy(SavePath title) throws Exception {
+        boolean swap = title.rule() == SaveRules.SWAP2;
+        if (swap) checkSwapSave(title);
         boolean journal = false, locked = false;
         try (Dir parent = Dir.walk(title.parent().absolute())) {
             String prefix = parent.path + "/" + title.name();
             for (String suffix : SaveBusy.JOURNALS) journal |= stat(prefix + suffix) != null;
+            if (swap) {
+                if (stat(prefix + "_device") != null) throw new IllegalStateException("busy: separate device save");
+                for (String suffix : SaveBusy.JOURNALS) journal |= stat(prefix + "_device" + suffix) != null;
+            }
             StructStat lock = stat(prefix + ".lock");
             if (lock != null) {
                 if (locks == null) locks = text("/proc/locks");
@@ -140,6 +161,7 @@ public final class SaveWorker {
         String dump = SaveSignals.activities();
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
+        if (path.rule() == SaveRules.SWAP2) playing |= processAlive(pkg + ":game");
         if (path.rule() == SaveRules.M64) {
             playing |= mupenRunning(pkg, SaveWorker::processAlive);
         }

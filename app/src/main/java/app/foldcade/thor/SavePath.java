@@ -140,6 +140,7 @@ record SavePath(String root, String path) {
         return switch (token) {
             case "*" -> true;
             case "{hex8}" -> name.matches("[a-fA-F0-9]{8}");
+            case "{swapTitle}" -> name.matches("04[0-9A-F]{11}000");
             case "{hex16}" -> validTitle(name);
             case "{hex32}" -> name.matches("[a-fA-F0-9]{32}");
             case "{dec8}" -> name.matches("[0-9]{8}");
@@ -191,7 +192,7 @@ record SavePath(String root, String path) {
             String.join("/", Arrays.copyOf(rel().split("/"), depth)));
     }
     boolean profile() { return rule() == SWITCH && exact(List.of(PROFILE, USER), rel()); }
-    SavePath title() { return !rel().isEmpty() && rule() == SWITCH ? unit() : null; }
+    SavePath title() { return !rel().isEmpty() && (rule() == SWITCH || rule() == SWAP2) ? unit() : null; }
     boolean settings() { return !rel().isEmpty() && (appdata() ? rule() != M64 : exact(rule().settings(), rel())); }
     boolean createOnly() { return !rel().isEmpty() && exact(rule().createOnly(), rel()); }
     boolean presenceOnly() { return INSTALLED.equals(rel()) && rule().files().contains(INSTALLED); }

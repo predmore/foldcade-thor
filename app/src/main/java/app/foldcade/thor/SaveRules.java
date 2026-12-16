@@ -60,7 +60,11 @@ final class SaveRules {
         settings(PSP, "files", "memstick_dir.txt"),
         settings(EX, "files", "config"));
 
-    static final List<Rule> ALL = of(SWITCH,
+    static final Rule SWAP2 = new Rule(of("com.swap2native"), "files", of(), of(), of(),
+        of(new Unit("saves/{swapTitle}", Kind.DIRECTORY)), of("saves"), of(), of(),
+        of("dev.nxnative.android.GameActivity"), DEFAULT);
+
+    static final List<Rule> ALL = of(SWITCH, SWAP2,
         settings(of("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"), "files", "retroarch.cfg"),
         new Rule(of("aenu.aps3e", "aenu.aps3e.premium"), "files/aps3e",
             of("config/config.yml", HOME + "/localusername", INSTALLED),
