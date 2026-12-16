@@ -13,6 +13,15 @@ public class AppDataTest {
     private static final String MELON = "me.magnum.melonds";
     private static final SavePath PREFS = SavePath.parse("appdata:" + MELON + "/shared_prefs/" + MELON + "_preferences.xml");
 
+    @Test public void onlyAnIdlePlayerCanBeStoppedForSaveSync() {
+        SaveBusy idle = new SaveBusy(false, null, false, false);
+        assertTrue(DeviceController.canStopIdle(idle));
+        assertFalse(DeviceController.canStopIdle(null));
+        assertFalse(DeviceController.canStopIdle(idle.withSignals(true, false, true)));
+        assertFalse(DeviceController.canStopIdle(idle.withSignals(false, true, false)));
+        assertEquals("am kill --user 0 com.pokedaisy.app", Commands.killCached(0, "com.pokedaisy.app").toString());
+    }
+
     @Test public void pokeDaisySharesOnlyBatteryFilesAndFolderChoices() throws Exception {
         String pkg = "com.pokedaisy.app";
         SavePath saves = SavePath.base(pkg).child("saves");
@@ -34,9 +43,10 @@ public class AppDataTest {
         SavePath prefs = SavePath.privateBase("com.pokedaisy.app").child("pokedaisy.xml");
         String one = "<string name='saves_dir_override'>/storage/emulated/0/Saves</string>";
         String extra = "<string name='extra_save_dirs'>/games/a&#10;/games/b</string>";
-        String xml = "<map>" + one + extra + "</map>";
+        String cloud = "<boolean name='cloud_sync_saves' value='false'/>";
+        String xml = "<map>" + one + extra + cloud + "</map>";
         assertEquals(xml.replace("'", "\""), new String(SaveSettings.read(new ByteArrayInputStream(xml.getBytes(UTF_8)), prefs), UTF_8));
-        for (String invalid : List.of(one + one, one.replace("/storage", "relative"), one.replace("/0/", "/../"))) {
+        for (String invalid : List.of(cloud + cloud, cloud.replace("false", "yes"), one + one, one.replace("/storage", "relative"), one.replace("/0/", "/../"))) {
             byte[] bytes = ("<map>" + invalid + "</map>").getBytes(UTF_8);
             assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream(bytes), prefs));
         }

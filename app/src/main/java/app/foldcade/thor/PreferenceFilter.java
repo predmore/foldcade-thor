@@ -57,7 +57,12 @@ final class PreferenceFilter extends DefaultHandler {
             if (stringKey != null) throw new SAXException();
             if (depth != 2 || key == null) return;
             if (poke) {
-                if (key.equals("saves_dir_override") || key.equals("extra_save_dirs") || key.startsWith("romsavedir_")) {
+                if (key.equals("cloud_sync_saves")) {
+                    String flag = attrs.getValue("value");
+                    if (!tag.equals("boolean") || !seen.add(key) || !("true".equals(flag) || "false".equals(flag)))
+                        throw new SAXException();
+                    out.append("<boolean name=\"cloud_sync_saves\" value=\"").append(flag).append("\"/>");
+                } else if (key.equals("saves_dir_override") || key.equals("extra_save_dirs") || key.startsWith("romsavedir_")) {
                     if (!tag.equals("string") || !seen.add(key)) throw new SAXException();
                     stringKey = key;
                     value.setLength(0);

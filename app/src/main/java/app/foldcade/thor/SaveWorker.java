@@ -173,7 +173,6 @@ public final class SaveWorker {
         String dump = SaveSignals.activities();
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
-        if (SaveRules.POKE_PREFS.packages().contains(pkg)) playing |= processAlive(pkg);
         if (path.rule() == SaveRules.SWAP2) playing |= processAlive(pkg + ":game");
         if (path.rule() == SaveRules.M64) {
             playing |= mupenRunning(pkg, SaveWorker::processAlive);

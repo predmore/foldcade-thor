@@ -109,6 +109,9 @@ public final class Commands {
         return new Command("/system/bin/cat " + path + " | /system/bin/pm install -r -i " + caller
             + " --user " + user + " -S " + size, 180_000);
     }
+    static Command killCached(int user, String pkg) {
+        return new Command("am kill" + target(user, pkg, false));
+    }
     static Command forceStop(int user, String pkg) {
         return new Command("am force-stop" + target(user, pkg, false));
     }
