@@ -66,8 +66,9 @@ return `ok` and one boolean on success. No thor-features module is required.
 - `app.status` takes a package name as its argument. It returns `running` if
   any process has that exact name or starts with the name followed by `:`.
   For GBA DS, RetroDS and PokeDaisy it also returns `files`, whether All files access is granted.
-- `app.stopIdle` checks that PokeDaisy has no open game or battery file, asks
-  Android to kill only its background process and returns a fresh app status.
+- `app.stopIdle` checks that PokeDaisy has no activity, active emulator or link
+  thread, or open battery file. It asks Android to kill only the background
+  process and checks for exit for up to a second.
 - `app.stop` takes the same argument, force-stops the app and returns
   `running=false`. If a matching process remains, the call returns `failed`.
   The current Home app and `com.topjohnwu.magisk` are protected from stop.

@@ -190,7 +190,7 @@ public final class SaveWorker {
                 }
             }
         }
-        boolean open = SaveSignals.open(path, uid);
+        boolean open = SaveSignals.batteryInUse(path, uid);
         SaveBusy legacy = path.legacy() ? banana(pkg) : new SaveBusy(false, null, false, false);
         game = legacy.withSignals(playing, open, SaveBusy.anyActivity(dump, pkg));
     }

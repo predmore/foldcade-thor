@@ -7,6 +7,7 @@ import static org.junit.Assert.*;
 
 import java.io.*;
 import java.util.List;
+import java.nio.file.Files;
 import org.junit.Test;
 
 public class AppDataTest {
@@ -17,9 +18,37 @@ public class AppDataTest {
         SaveBusy idle = new SaveBusy(false, null, false, false);
         assertTrue(DeviceController.canStopIdle(idle));
         assertFalse(DeviceController.canStopIdle(null));
+        for (String activity : List.of("LibraryActivity", "LinkActivity", "SaveEditorActivity")) {
+            String dump = "ActivityRecord{123 u0 com.pokedaisy.app/." + activity + " t42}";
+            assertFalse(DeviceController.canStopIdle(idle.withSignals(false, false,
+                SaveBusy.anyActivity(dump, "com.pokedaisy.app"))));
+        }
         assertFalse(DeviceController.canStopIdle(idle.withSignals(true, false, true)));
         assertFalse(DeviceController.canStopIdle(idle.withSignals(false, true, false)));
         assertEquals("am kill --user 0 com.pokedaisy.app", Commands.killCached(0, "com.pokedaisy.app").toString());
+    }
+
+    @Test public void pokeDaisyFinishingThreadsKeepTheProcessAlive() throws Exception {
+        var process = Files.createTempDirectory("poke-process");
+        var task = process.resolve("task");
+        var main = task.resolve("100");
+        var worker = task.resolve("101");
+        try {
+            assertThrows(IOException.class, () -> SaveSignals.pokeCoreActive(process.toFile()));
+            Files.createDirectories(main);
+            Files.createDirectory(worker);
+            Files.writeString(main.resolve("comm"), "m.pokedaisy.app\n");
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile())); // second thread exited
+            for (String name : List.of("pokedaisy-emu", "pokedaisy-link", "pokedaisy-link-", "pokedaisy-link-close")) {
+                Files.writeString(worker.resolve("comm"), name + "\n");
+                assertTrue(SaveSignals.pokeCoreActive(process.toFile()));
+            }
+            Files.writeString(worker.resolve("comm"), "RenderThread\n");
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile()));
+        } finally {
+            for (var path : List.of(worker.resolve("comm"), main.resolve("comm"), worker, main, task, process))
+                Files.deleteIfExists(path);
+        }
     }
 
     @Test public void pokeDaisySharesOnlyBatteryFilesAndFolderChoices() throws Exception {

@@ -50,7 +50,7 @@ final class DeviceController {
         b.putStringArray("capabilities", new String[0]); return b;
     }
     static boolean canStopIdle(SaveBusy state) {
-        return state != null && !state.game() && !state.open() && !state.running() && !state.journal();
+        return state != null && !state.activity() && !state.game() && !state.open() && !state.running() && !state.journal();
     }
 
     static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
@@ -145,7 +145,15 @@ final class DeviceController {
                     if (!canStopIdle(busy)) throw new Failure("busy", "Game is still open");
                     // Only Android's background kill is allowed here. Never force-stop a new foreground task.
                     execute(killCached(app.user(), app.pkg()));
-                    return AppAccess.validate(context, "app.status", arg, null, caller).run(root);
+                    // am kill can return before the process exits. Only repeat the observation.
+                    AppAccess status = AppAccess.validate(context, "app.status", arg, null, caller);
+                    long deadline = android.os.SystemClock.elapsedRealtime() + 1000;
+                    Bundle reply = status.run(root);
+                    while (reply.getBoolean("running") && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        android.os.SystemClock.sleep(75);
+                        reply = status.run(root);
+                    }
+                    return reply;
                 }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);
