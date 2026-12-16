@@ -102,7 +102,15 @@ public final class SaveWorker {
 
     private void checkSwapSave(SavePath title) throws Exception {
         boolean custom;
-        try (Dir prefs = Dir.walk("/data/data/" + title.pkg() + "/shared_prefs")) {
+        Dir opened;
+        try {
+            opened = Dir.walk("/data/data/" + title.pkg() + "/shared_prefs");
+        } catch (Exception e) {
+            // Android makes shared_prefs on the first preferences write: none yet means the default folder.
+            if (missing(e)) return;
+            throw new IllegalStateException("busy: cannot verify save settings", e);
+        }
+        try (Dir prefs = opened) {
             String file = prefs.path + "/launcher.xml";
             StructStat entry = stat(file);
             if (stat(file + ".bak") != null || entry != null &&
