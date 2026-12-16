@@ -54,7 +54,8 @@ final class SaveRules {
     static final Rule M64_PREFS = settings(M64.packages(), "shared_prefs", "{pkg}_preferences.xml");
 
     static final Rule DUAL_SCREEN = settings(of("io.github.kyannon.gbads", "io.github.iosue_iulianus.retrods"), "files", "data-folder.cfg");
-    static final List<Rule> PRIVATE = of(M64, DUAL_SCREEN,
+    static final Rule POKE_PREFS = settings(of("com.pokedaisy.app"), "shared_prefs", "pokedaisy.xml");
+    static final List<Rule> PRIVATE = of(M64, DUAL_SCREEN, POKE_PREFS,
         settings(AZAHAR, "shared_prefs", "{pkg}_preferences.xml"),
         settings(MELON, "shared_prefs", "{pkg}_preferences.xml"),
         settings(ARMS, "shared_prefs", "ARMSX2.xml"),
@@ -66,6 +67,9 @@ final class SaveRules {
         of("dev.nxnative.android.GameActivity"), DEFAULT);
 
     static final List<Rule> ALL = of(SWITCH, SWAP2,
+        new Rule(POKE_PREFS.packages(), "files", of(), of(), of(),
+            of(new Unit("saves/*.sav", Kind.FILE), new Unit("saves/*.srm", Kind.FILE)),
+            of("saves"), of(), of(), of("com.pokedaisy.app.PokeDaisyActivity"), DEFAULT),
         settings(of("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"), "files", "retroarch.cfg"),
         new Rule(of("aenu.aps3e", "aenu.aps3e.premium"), "files/aps3e",
             of("config/config.yml", HOME + "/localusername", INSTALLED),

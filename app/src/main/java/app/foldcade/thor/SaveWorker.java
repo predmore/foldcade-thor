@@ -173,6 +173,7 @@ public final class SaveWorker {
         String dump = SaveSignals.activities();
         boolean playing = path.rule().activities().stream().anyMatch(name ->
             SaveBusy.activityOpen(dump, new ComponentName(pkg, name).flattenToShortString()));
+        if (SaveRules.POKE_PREFS.packages().contains(pkg)) playing |= processAlive(pkg);
         if (path.rule() == SaveRules.SWAP2) playing |= processAlive(pkg + ":game");
         if (path.rule() == SaveRules.M64) {
             playing |= mupenRunning(pkg, SaveWorker::processAlive);
@@ -869,6 +870,13 @@ public final class SaveWorker {
             inspect(path);
             return new Reply(List.of(), status(path, arg));
         }
+        // PokeDaisy keeps the battery mapped. Refuse a snapshot or placement while any
+        // of its processes can still flush it, even after the activity has disappeared.
+        if (SaveRules.POKE_PREFS.packages().contains(path.pkg()) && (write || op == Op.READ)) {
+            try (Dir owner = Dir.walk("/data/data/" + path.pkg())) {
+                requireStopped(path.pkg(), Os.fstat(owner.fd.getFileDescriptor()).st_uid);
+            }
+        }
         if (write) checkWrite(path);
         else if (path.title() != null) busy(path.title()).check(false);
         if (op == Op.LIST) {
@@ -966,6 +974,14 @@ public final class SaveWorker {
         return Dir.walk("/data/data/" + BuildConfig.APPLICATION_ID + "/cache");
     }
     private static void settings(String source, String destination, SavePath path) throws Exception {
+        if (path.rule() == SaveRules.POKE_PREFS) {
+            // AppStorage can permanently switch to internal storage. Android also restores a
+            // pending preferences backup on next start. Neither permits assuming the default.
+            try (Dir files = Dir.walk("/data/data/" + path.pkg() + "/files")) {
+                if (stat(files.path + "/storage-internal") != null || stat(source + ".bak") != null)
+                    throw new IOException("Unconfirmed save location");
+            }
+        }
         try (ParcelFileDescriptor input = open(source, O_RDONLY);
              InputStream in = new FileInputStream(input.getFileDescriptor());
              ParcelFileDescriptor output = open(destination, O_WRONLY);

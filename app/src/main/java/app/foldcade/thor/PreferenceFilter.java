@@ -24,12 +24,17 @@ final class PreferenceFilter extends DefaultHandler {
     private String stringKey;
     private final StringBuilder value = new StringBuilder();
 
-    private PreferenceFilter(boolean mupen) { this.mupen = mupen; }
+    private final boolean poke;
+    private PreferenceFilter(boolean mupen, boolean poke) { this.mupen = mupen; this.poke = poke; }
 
     static byte[] filter(String text, boolean mupen) throws IOException {
+        return filter(text, mupen, false);
+    }
+
+    static byte[] filter(String text, boolean mupen, boolean poke) throws IOException {
         // Parse the very same decoded characters we checked. A declaration cannot switch encodings.
         if (text.contains("<!DOCTYPE")) throw new IOException("Unsupported preferences");
-        PreferenceFilter handler = new PreferenceFilter(mupen);
+        PreferenceFilter handler = new PreferenceFilter(mupen, poke);
         try {
             SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(text)), handler);
         } catch (ParserConfigurationException | SAXException e) {
@@ -47,10 +52,18 @@ final class PreferenceFilter extends DefaultHandler {
     @Override public void startElement(String uri, String local, String tag, Attributes attrs) throws SAXException {
         if (++depth > 32 || depth == 1 && !tag.equals("map")) throw new SAXException();
         String key = attrs.getValue("name");
-        if (mupen) {
+        if (mupen || poke) {
             if (depth == 1) out.append("<map>");
             if (stringKey != null) throw new SAXException();
             if (depth != 2 || key == null) return;
+            if (poke) {
+                if (key.equals("saves_dir_override") || key.equals("extra_save_dirs") || key.startsWith("romsavedir_")) {
+                    if (!tag.equals("string") || !seen.add(key)) throw new SAXException();
+                    stringKey = key;
+                    value.setLength(0);
+                }
+                return;
+            }
             switch (key) {
                 case "useFlatGameDataPath" -> {
                     String flag = attrs.getValue("value");
@@ -82,14 +95,22 @@ final class PreferenceFilter extends DefaultHandler {
 
     @Override public void endElement(String uri, String local, String tag) throws SAXException {
         depth--;
-        if (mupen) {
+        if (mupen || poke) {
             if (depth == 0) out.append("</map>");
             if (stringKey != null) {
                 String text = value.toString();
-                if ("gameDataStorageType".equals(stringKey)
-                        ? !("internal".equals(text) || "external".equals(text)) : !folder(text))
+                if (poke) {
+                    String[] paths = "extra_save_dirs".equals(stringKey) ? text.split("\n") : new String[]{text};
+                    for (String path : paths) {
+                        if (!path.isBlank() && !(path.startsWith("/") && folder(path))) throw new SAXException();
+                    }
+                } else if ("gameDataStorageType".equals(stringKey)
+                        ? !("internal".equals(text) || "external".equals(text)) : !folder(text)) {
                     throw new SAXException();
-                out.append("<string name=\"").append(stringKey).append("\">");
+                }
+                out.append("<string name=\"");
+                escape(stringKey);
+                out.append("\">");
                 escape(text);
                 out.append("</string>");
                 stringKey = null;
@@ -102,7 +123,7 @@ final class PreferenceFilter extends DefaultHandler {
 
     @Override public void characters(char[] data, int start, int length) {
         if (stringKey != null) value.append(data, start, length);
-        else if (!mupen && skip == 0) escape(new String(data, start, length));
+        else if (!mupen && !poke && skip == 0) escape(new String(data, start, length));
     }
 
     private static boolean folder(String text) {

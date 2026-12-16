@@ -13,11 +13,41 @@ public class AppDataTest {
     private static final String MELON = "me.magnum.melonds";
     private static final SavePath PREFS = SavePath.parse("appdata:" + MELON + "/shared_prefs/" + MELON + "_preferences.xml");
 
+    @Test public void pokeDaisySharesOnlyBatteryFilesAndFolderChoices() throws Exception {
+        String pkg = "com.pokedaisy.app";
+        SavePath saves = SavePath.base(pkg).child("saves");
+        for (String name : List.of("Game.sav", "Game.srm")) {
+            SavePath battery = saves.child(name);
+            assertTrue(battery.writable());
+            assertTrue(battery.permits(false));
+            assertFalse(battery.permits(true));
+        }
+        assertThrows(SecurityException.class, () -> saves.child("Game.state"));
+        assertThrows(SecurityException.class, () -> SavePath.base(pkg).child("states"));
+        String xml = "<map><string name='account'>private</string><string name='romsavedir_A&amp;B.gba'>/sdcard/Games</string></map>";
+        assertEquals("<map><string name=\"romsavedir_A&amp;B.gba\">/sdcard/Games</string></map>",
+            new String(SaveSettings.read(new ByteArrayInputStream(xml.getBytes(UTF_8)),
+                SavePath.privateBase(pkg).child("pokedaisy.xml")), UTF_8));
+    }
+
+    @Test public void pokeDaisyKeepsTheFolderOrderAndRejectsAmbiguousSettings() throws Exception {
+        SavePath prefs = SavePath.privateBase("com.pokedaisy.app").child("pokedaisy.xml");
+        String one = "<string name='saves_dir_override'>/storage/emulated/0/Saves</string>";
+        String extra = "<string name='extra_save_dirs'>/games/a&#10;/games/b</string>";
+        String xml = "<map>" + one + extra + "</map>";
+        assertEquals(xml.replace("'", "\""), new String(SaveSettings.read(new ByteArrayInputStream(xml.getBytes(UTF_8)), prefs), UTF_8));
+        for (String invalid : List.of(one + one, one.replace("/storage", "relative"), one.replace("/0/", "/../"))) {
+            byte[] bytes = ("<map>" + invalid + "</map>").getBytes(UTF_8);
+            assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream(bytes), prefs));
+        }
+    }
+
     @Test public void onlyTheExactPrivateFileIsReadable() {
         for (SaveRules.Rule rule : SaveRules.PRIVATE) for (String pkg : rule.packages()) {
             if (rule == SaveRules.M64) continue; // Mixed private access is covered below.
             String rel = switch (pkg) {
                 case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "shared_prefs/ARMSX2.xml";
+                case "com.pokedaisy.app" -> "shared_prefs/pokedaisy.xml";
                 case "io.github.kyannon.gbads", "io.github.iosue_iulianus.retrods" -> "files/data-folder.cfg";
                 case "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo" -> "files/memstick_dir.txt";
                 case "me.magnum.melonds", "me.magnum.melonds.nightly", "org.azahar_emu.azahar",

@@ -18,6 +18,7 @@ final class SaveSettings {
         if (!path.appdata()) return read(in, path.name());
         byte[] bytes = bounded(in);
         return switch (path.name()) {
+            case "pokedaisy.xml" -> PreferenceFilter.filter(decode(bytes), false, true);
             case "data-folder.cfg" -> {
                 // Only the two folder selections. Fail closed on an unfamiliar record.
                 for (String line : decode(bytes).split("\n")) {
