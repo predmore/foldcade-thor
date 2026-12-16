@@ -24,7 +24,7 @@ record SavePath(String root, String path) {
         throw new SecurityException("Unknown save package");
     }
     static SavePath base(String pkg) {
-        if (AZAHAR.contains(pkg) || M64.packages().contains(pkg)) return privateBase(pkg);
+        if (GBA_DS.packages().contains(pkg) || AZAHAR.contains(pkg) || M64.packages().contains(pkg)) return privateBase(pkg);
         return LEGACY.equals(pkg) ? parse(HOKKAIDO) : parse(DATA + "/" + pkg + "/" + rule(pkg).base());
     }
     static SavePath privateBase(String pkg) {

@@ -18,6 +18,15 @@ final class SaveSettings {
         if (!path.appdata()) return read(in, path.name());
         byte[] bytes = bounded(in);
         return switch (path.name()) {
+            case "data-folder.cfg" -> {
+                // Only the two folder selections. Fail closed on an unfamiliar record.
+                for (String line : decode(bytes).split("\n")) {
+                    String text = line.trim();
+                    if (!text.isEmpty() && !text.startsWith("#") && !text.matches("data_dir(_now)?\\s*=.*"))
+                        throw new IOException("Unknown GBA DS folder setting");
+                }
+                yield bytes;
+            }
             case "config", "memstick_dir.txt" -> bytes;
             default -> PreferenceFilter.filter(decode(bytes), path.rule() == SaveRules.M64_PREFS);
         };

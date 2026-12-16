@@ -65,6 +65,7 @@ return `ok` and one boolean on success. No thor-features module is required.
   Foldcade itself. Android applies this grant to the app's UID.
 - `app.status` takes a package name as its argument. It returns `running` if
   any process has that exact name or starts with the name followed by `:`.
+  For GBA DS it also returns `files`, whether All files access is granted.
 - `app.stop` takes the same argument, force-stops the app and returns
   `running=false`. If a matching process remains, the call returns `failed`.
   The current Home app and `com.topjohnwu.magisk` are protected from stop.
@@ -372,6 +373,9 @@ The system picker sees no roots.
   Settings stay read-only. From 0.11.0, only the M64Plus saves below are writable.
 
 ### Private save locations
+
+GBA DS exposes only `files/data-folder.cfg` in `appdata`, read-only. Foldcade
+checks the current and requested data folders before syncing shared saves.
 
 In `appdata`, Azahar and melonDS use `shared_prefs/<package>_preferences.xml`,
 ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP uses `files/memstick_dir.txt`

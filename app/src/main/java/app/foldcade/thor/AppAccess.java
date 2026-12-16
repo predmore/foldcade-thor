@@ -68,6 +68,10 @@ record AppAccess(int user, String pkg, int uid, Grant grant, boolean stop) {
         Bundle reply = new Bundle();
         reply.putBoolean("ok", true);
         reply.putBoolean(grant == null ? "running" : "granted", apply(root));
+        if (grant == null && !stop && SaveRules.GBA_DS.packages().contains(pkg)) {
+            // Android can hide another package's app-op from the launcher.
+            reply.putBoolean("files", allowedMode(execute(root, appOpGet(user, pkg, Grant.FILES)), Grant.FILES));
+        }
         return reply;
     }
 
