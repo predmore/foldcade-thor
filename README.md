@@ -426,7 +426,7 @@ its contents. Only explicit parent folders can be created on the way to it.
 | Dolphin GC | `GC/{USA,EUR,JAP}/Card A/*.gci` | Config and GameSettings INIs |
 | ARMSX2 | `memcards/*.ps2` files and folders | Settings, create BIOS files once |
 | DuckStation | `memcards/*.mcd` | Settings, create BIOS files once |
-| Eden Duo (0.18.0) | Switch titles as below | Same reads as Eden |
+| Eden Duo (0.19.0) | Switch titles as below | Same reads as Eden |
 | Eden | Switch titles as below | Same reads as Hokkaido |
 | Swap2-Native (0.17.0) | `saves/<Switch 2 title ID>` | None |
 | Flycast (0.9.0) | `data/<product number>_vmu_save_A1.bin` | Filtered `emu.cfg` |
@@ -594,7 +594,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.18.0 in `app/build.gradle.kts`.
+`versionName` is 0.19.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one
