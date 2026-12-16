@@ -383,7 +383,12 @@ final class Cheevos {
 
     /** Foldcade's journal says it wrote [value] to [file]'s [key]. */
     private static boolean wrote(Map<String, String> ours, String file, String key, String value) {
-        return ours != null && sha(value).equals(ours.get(slot(file, key)));
+        String recorded = ours == null ? null : ours.get(slot(file, key));
+        if (recorded == null) return false;
+        // Two hashes while a replacement is in flight: the old token stays Foldcade's until the new one is in.
+        String hash = sha(value);
+        for (String one : recorded.split(" ")) if (one.equals(hash)) return true;
+        return false;
     }
 
     /** New bytes for each file that changes, and the hash of each token written, by [slot]. */
@@ -483,7 +488,9 @@ final class Cheevos {
         try {
             for (Iterator<String> names = json.keys(); names.hasNext(); ) {
                 String name = names.next(), hash = json.getString(name);
-                if (!slots.containsKey(name) || !HASH.matcher(hash).matches()) throw new Invalid();
+                String[] hashes = hash.split(" ", -1);
+                if (!slots.containsKey(name) || hashes.length > 4) throw new Invalid();
+                for (String one : hashes) if (!HASH.matcher(one).matches()) throw new Invalid();
                 ours.put(name, hash);
             }
         } catch (JSONException e) { throw new Invalid(); }

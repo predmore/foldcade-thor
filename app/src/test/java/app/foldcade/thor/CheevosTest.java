@@ -41,6 +41,22 @@ public class CheevosTest {
         return signed;
     }
 
+    @Test public void aReplacementThatNeverLandsKeepsTheOldTokenFoldcades() throws Exception {
+        String cfg = "cheevos_enable = \"false\"\r\ncheevos_token = \"\"\r\ncheevos_username = \"\"\r\n";
+        Result first = apply(RETROARCH, files("cfg", cfg), USER, TOKEN);
+        Files signed = after(files("cfg", cfg), first);
+        String slot = first.written().keySet().iterator().next();
+        String next = "NewTokenNewToken1";
+        // The journal while a refresh is in flight: the old hash, then the new one. The write never landed.
+        Map<String, String> pending = Map.of(slot, sha(TOKEN) + " " + sha(next));
+        assertEquals(pending, decode(RETROARCH, new JSONObject(pending)));
+        assertTrue(apply(RETROARCH, signed, USER, next, pending).changes());
+        // Without the old hash the token would read as the player's, and nothing would ever be written.
+        assertFalse(apply(RETROARCH, signed, USER, next, Map.of(slot, sha(next))).changes());
+        assertThrows(Invalid.class, () -> decode(RETROARCH, new JSONObject(Map.of(slot,
+            String.join(" ", sha("a"), sha("b"), sha("c"), sha("d"), sha("e"))))));
+    }
+
     @Test public void onlyRetroAchievementsNamesAndTokensAreAccepted() {
         for (String ok : List.of("ab", "Player1", "A2345678901234567890")) assertTrue(ok, validUser(ok));
         for (String bad : Arrays.asList(null, "", "a", "A23456789012345678901", "two words", "name_1", "näme", "a\nb", "x=y"))

@@ -203,9 +203,23 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                     if (running) throw new Failure("busy", "Emulator is running");
                     requireSameInstall();
                     // Recorded before the write, so a lost reply still leaves the token provably Foldcade's.
+                    // While a token Foldcade wrote is being replaced, both hashes count, so a write that never
+                    // lands can't turn the old token into the player's. The next line settles on the new one.
                     Map<String, String> next = new LinkedHashMap<>(prior);
                     next.putAll(preview.written);
-                    journal.save(next);
+                    Map<String, String> pending = new LinkedHashMap<>(next);
+                    for (Map.Entry<String, String> written : preview.written.entrySet()) {
+                        String old = prior.get(written.getKey());
+                        if (old == null) continue;
+                        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>(java.util.Arrays.asList(old.split(" ")));
+                        all.remove(written.getValue());
+                        java.util.List<String> kept = new java.util.ArrayList<>(all);
+                        // Earlier interrupted writes can stack up; the newest three old ones are plenty.
+                        if (kept.size() > 3) kept = kept.subList(kept.size() - 3, kept.size());
+                        kept.add(written.getValue());
+                        pending.put(written.getKey(), String.join(" ", kept));
+                    }
+                    journal.save(pending);
                     try {
                         worker(saves, Mode.APPLY, preview.hashes, prior);
                     } catch (IllegalStateException rejected) {
@@ -213,6 +227,7 @@ record CheevosSignIn(Context context, Cheevos.Target target, AppAccess app, Pack
                         if (!String.valueOf(rejected.getMessage()).startsWith("committed:")) journal.save(prior);
                         throw rejected;
                     }
+                    journal.save(next);
                     changed = true;
                     seen = worker(saves, Mode.STATUS, null, journal.ours);
                 }

@@ -1124,6 +1124,9 @@ public final class SaveWorker {
             try (Dir parent = Dir.walk(folder(root, spec))) {
                 int owner = owner(root, parent, uid);
                 String dest = parent.path + "/" + name(spec);
+                // A publish cut off between link and unlink leaves a second name on the new file; drop it first,
+                // or the single-link check below would refuse that file on every later read.
+                clearFixTemps(parent.path);
                 StructStat old = stat(dest);
                 if (old != null) {
                     checkFile(root, old, owner);
