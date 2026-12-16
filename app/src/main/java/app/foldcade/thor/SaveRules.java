@@ -36,7 +36,7 @@ final class SaveRules {
     static final List<String> EX = of("com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.NesEmu",
             "com.explusalpha.Snes9xPlus", "com.explusalpha.MdEmu");
     private static final List<String> ARMS = of("com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2");
-    private static final List<String> PSP = of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold");
+    private static final List<String> PSP = of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo");
     private static final List<String> MELON = of("me.magnum.melonds", "me.magnum.melonds.nightly");
     static final List<String> AZAHAR = of("org.azahar_emu.azahar", "io.github.lime3ds.android");
 

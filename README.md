@@ -383,7 +383,7 @@ GBA DS and RetroDS expose only `files/data-folder.cfg` in `appdata`, read-only. 
 checks the current and requested data folders before syncing shared saves.
 
 In `appdata`, Azahar and melonDS use `shared_prefs/<package>_preferences.xml`,
-ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP uses `files/memstick_dir.txt`
+ARMSX2 uses `shared_prefs/ARMSX2.xml`, PPSSPP, Gold and Duo each use their own `files/memstick_dir.txt`
 and the five .emu apps below use binary `files/config`. Preferences omit
 credential entries and reject DTDs. The path and binary files pass through
 unchanged. RetroArch exposes only `files/retroarch.cfg` in `android-data`,
@@ -430,7 +430,7 @@ its contents. Only explicit parent folders can be created on the way to it.
 | Eden | Switch titles as below | Same reads as Hokkaido |
 | Swap2-Native (0.17.0) | `saves/<Switch 2 title ID>` | None |
 | Flycast (0.9.0) | `data/<product number>_vmu_save_A1.bin` | Filtered `emu.cfg` |
-| PPSSPP | `PSP/SAVEDATA/<folder>` | PPSSPP INI |
+| PPSSPP, Gold and Duo | `PSP/SAVEDATA/<folder>` | PPSSPP INI |
 | melonDS | `saves/*.sav` | None |
 | GBA, GBC, NES, Snes9x and MD .emu | `EmuEx/*/saves/<entry>` | None |
 

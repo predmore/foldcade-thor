@@ -23,6 +23,7 @@
         <package android:name="com.flycast.emulator" />
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="org.ppsspp.ppssppduo" />
         <package android:name="me.magnum.melonds" />
         <package android:name="me.magnum.melonds.nightly" />
         <package android:name="com.explusalpha.GbaEmu" />

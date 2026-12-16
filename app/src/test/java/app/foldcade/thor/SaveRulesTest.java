@@ -215,10 +215,10 @@ public class SaveRulesTest {
         }
     }
     @Test public void handhelds() {
-        for (String pkg : List.of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold")) {
+        for (String pkg : List.of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo")) {
             unit(pkg, "PSP/SAVEDATA/ULUS12345", true);
             read(pkg, "PSP/SYSTEM/ppsspp.ini");
-            deny(pkg, "PSP/GAME", "PSP/SYSTEM/controls.ini", "memstick_dir.txt");
+            deny(pkg, "PSP/PPSSPP_STATE", "PSP/GAME", "PSP/SYSTEM/controls.ini", "memstick_dir.txt");
         }
         for (String pkg : List.of("me.magnum.melonds", "me.magnum.melonds.nightly")) {
             unit(pkg, "saves/Tetris DS (USA).sav", false);
