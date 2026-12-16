@@ -41,6 +41,21 @@ public class LaunchIniTest {
         assertNull(ANALYTICS.parse(new byte[0]));
     }
 
+    @Test public void duoMustProveItUsesAnotherStick() {
+        String tree = "content://com.android.externalstorage.documents/tree/";
+        assertTrue(separateDuoStick("/storage/emulated/0/Android/data/org.ppsspp.ppssppduo/files"));
+        assertTrue(separateDuoStick(tree + "primary%3ADuo%2FPSP/document/primary%3ADuo%2FPSP"));
+        assertTrue(separateDuoStick(tree + "primary%3ADuo"));
+        for (String id : List.of("primary%3APSP", "primary%3apsP", "primary%3A%50SP", "primary%3A",
+                "primary%3ADuo%2F..", "primary%3A%2FPSP", "primary%3APSP%2F", "bad%", "primary%3ADuo?x", "primary%3APSP%00", "primary%3A%FF")) {
+            assertFalse(separateDuoStick(tree + id));
+            assertFalse(separateDuoStick(tree + id + "/document/" + id));
+        }
+        assertFalse(separateDuoStick(tree + "primary%3ADuo/document/primary%3APSP"));
+        assertFalse(separateDuoStick("/storage/emulated/0/PSP"));
+        assertFalse(separateDuoStick(""));
+    }
+
     @Test public void onlyTheStockMemoryStickIsAllowed() {
         String stock = "content://com.android.externalstorage.documents/tree/primary%3APSP/document/primary%3APSP";
         assertTrue(stockStick(stock));

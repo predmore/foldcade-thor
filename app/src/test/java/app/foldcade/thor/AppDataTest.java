@@ -19,7 +19,7 @@ public class AppDataTest {
             String rel = switch (pkg) {
                 case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "shared_prefs/ARMSX2.xml";
                 case "io.github.kyannon.gbads", "io.github.iosue_iulianus.retrods" -> "files/data-folder.cfg";
-                case "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "files/memstick_dir.txt";
+                case "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo" -> "files/memstick_dir.txt";
                 case "me.magnum.melonds", "me.magnum.melonds.nightly", "org.azahar_emu.azahar",
                      "io.github.lime3ds.android" -> "shared_prefs/" + pkg + "_preferences.xml";
                 default -> "files/config";

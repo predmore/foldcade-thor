@@ -410,6 +410,22 @@ public final class SaveWorker {
         } catch (Exception invalid) { return false; }
     }
 
+    private static boolean exclusiveStockStick(int uid) {
+        if (!stockMemoryStick(uid)) return false;
+        try {
+            if (stat("/data/data/org.ppsspp.ppssppgold") != null) return false;
+            String duo = "/data/data/org.ppsspp.ppssppduo";
+            StructStat app = stat(duo);
+            if (app == null) return true;
+            try (Dir files = Dir.walk(duo + "/files")) {
+                String file = files.path + "/memstick_dir.txt";
+                StructStat entry = stat(file);
+                return entry != null && S_ISREG(entry.st_mode) && entry.st_uid == app.st_uid
+                    && separateDuoStick(new String(configBytes(file), java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Exception invalid) { return false; }
+    }
+
     private Reply fix(Request request) throws Exception {
         SettingFixes.Operation op = SettingFixes.Operation.decode(request);
         String pkg = op.pkg();
@@ -424,8 +440,8 @@ public final class SaveWorker {
             if (write) throw new IllegalStateException("busy: Flycast home changed");
             return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
         }
-        // PPSSPP Gold can share the PSP folder's ppsspp.ini, and Foldcade doesn't update Gold.
-        if (fix == PSP && (new File("/data/data/org.ppsspp.ppssppgold").exists() || !stockMemoryStick(op.uid()))) {
+        // Gold and PPSSPP Duo rely on their own updates and can share the stock INI.
+        if (fix == PSP && !exclusiveStockStick(op.uid())) {
             if (write) throw new IllegalStateException("busy: Memory Stick changed");
             return new Reply(List.of(), null, Snapshot.unavailable("unknown"));
         }
@@ -546,7 +562,7 @@ public final class SaveWorker {
                 requireStopped(pkg, op.uid());
                 if (op.fix() == FLYCAST && !defaultFlycastHome(op.uid()))
                     throw new IllegalStateException("busy: Flycast home changed");
-                if (op.fix() == PSP && !stockMemoryStick(op.uid()))
+                if (op.fix() == PSP && !exclusiveStockStick(op.uid()))
                     throw new IllegalStateException("busy: Memory Stick changed");
                 if (op.fix() == DRIVER && op.inverse() == Operation.APPLY) requireSelectable(GpuDrivers.forPackage(pkg), op.uid());
                 checkPrefs(op.fix(), dest);

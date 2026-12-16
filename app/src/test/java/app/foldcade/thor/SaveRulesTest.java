@@ -108,7 +108,7 @@ public class SaveRulesTest {
             assertFalse(base.writable());
             deny(pkg, "../files", "/save", "cache/a", ".foldcade-staging", "files/../../");
         }
-        assertEquals(27, packages.size());
+        assertEquals(28, packages.size());
         for (String id : List.of("primary:Android/data/", "primary:Android/dataXYZ", "primary:Android/data/dev.lichii.android",
                 "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:/", "android-data"))
             assertThrows(SecurityException.class, () -> SavePath.parse(id));
@@ -215,10 +215,10 @@ public class SaveRulesTest {
         }
     }
     @Test public void handhelds() {
-        for (String pkg : List.of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold")) {
+        for (String pkg : List.of("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo")) {
             unit(pkg, "PSP/SAVEDATA/ULUS12345", true);
             read(pkg, "PSP/SYSTEM/ppsspp.ini");
-            deny(pkg, "PSP/GAME", "PSP/SYSTEM/controls.ini", "memstick_dir.txt");
+            deny(pkg, "PSP/PPSSPP_STATE", "PSP/GAME", "PSP/SYSTEM/controls.ini", "memstick_dir.txt");
         }
         for (String pkg : List.of("me.magnum.melonds", "me.magnum.melonds.nightly")) {
             unit(pkg, "saves/Tetris DS (USA).sav", false);

@@ -126,6 +126,24 @@ final class SettingFixes {
         return selection.equals("content://com.android.externalstorage.documents/tree/primary%3APSP/document/primary%3APSP");
     }
 
+    // A non-PSP Memory Stick root gets a PSP child. Neither a volume root nor an
+    // unrecognised path proves that the two apps have separate settings.
+    static boolean separateDuoStick(String selection) {
+        if (selection.equals("/storage/emulated/0/Android/data/org.ppsspp.ppssppduo/files")) return true;
+        String prefix = "content://com.android.externalstorage.documents/tree/";
+        if (!selection.startsWith(prefix) || selection.contains("?") || selection.contains("#")) return false;
+        String[] parts = selection.substring(prefix.length()).split("/document/", -1);
+        if (parts.length > 2 || parts.length == 2 && !parts[0].equals(parts[1]) || parts[0].contains("/")) return false;
+        try {
+            String id = java.net.URI.create(prefix + parts[0]).getPath().substring("/tree/".length());
+            if (!id.matches("(?:primary|[a-fA-F0-9]{4}-[a-fA-F0-9]{4}):[^:]+") || id.equalsIgnoreCase("primary:PSP")) return false;
+            for (String name : id.substring(id.indexOf(':') + 1).split("/", -1)) {
+                if (name.isBlank() || name.equals(".") || name.equals("..") || name.chars().anyMatch(Character::isISOControl) || name.contains("\uFFFD")) return false;
+            }
+            return true;
+        } catch (IllegalArgumentException invalid) { return false; }
+    }
+
     static Fix find(String id, String pkg) {
         for (Fix fix : ALL) if (fix.id.equals(id) && pkg != null && fix.packages.contains(pkg)) return fix;
         return null;
