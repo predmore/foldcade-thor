@@ -11,6 +11,19 @@ import java.util.*;
 import org.junit.Test;
 
 public class SaveRulesTest {
+    @Test public void gbaDsOnlyExposesItsFolderRecord() throws Exception {
+        String pkg = "io.github.kyannon.gbads";
+        SavePath base = SavePath.base(pkg);
+        assertEquals("appdata:" + pkg + "/files", base.id());
+        read(pkg, "data-folder.cfg");
+        assertThrows(SecurityException.class, () -> base.child("prefs.cfg"));
+        assertThrows(SecurityException.class, () -> SavePath.parse(SavePath.DATA + "/" + pkg + "/files"));
+        SavePath file = base.child("data-folder.cfg");
+        byte[] record = "# GBA DS\ndata_dir = /storage/emulated/0/GBA DS\ndata_dir_now = /sdcard/Games\n".getBytes();
+        assertArrayEquals(record, SaveSettings.read(new ByteArrayInputStream(record), file));
+        assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream("other = x".getBytes()), file));
+    }
+
     private static final String HOME = "config/dev_hdd0/home/00000001/";
     private static final String XBOX = "content/E03000001BD332FD/53450812/";
     private static final String WIIU = "mlc01/usr/save/00050000/10184d00/";

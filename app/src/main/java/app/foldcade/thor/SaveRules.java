@@ -53,7 +53,8 @@ final class SaveRules {
         of("paulscode.android.mupen64plusae.game.GameActivity"), DEFAULT);
     static final Rule M64_PREFS = settings(M64.packages(), "shared_prefs", "{pkg}_preferences.xml");
 
-    static final List<Rule> PRIVATE = of(M64,
+    static final Rule GBA_DS = settings(of("io.github.kyannon.gbads"), "files", "data-folder.cfg");
+    static final List<Rule> PRIVATE = of(M64, GBA_DS,
         settings(AZAHAR, "shared_prefs", "{pkg}_preferences.xml"),
         settings(MELON, "shared_prefs", "{pkg}_preferences.xml"),
         settings(ARMS, "shared_prefs", "ARMSX2.xml"),
