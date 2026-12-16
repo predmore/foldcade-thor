@@ -972,14 +972,32 @@ public final class SaveWorker {
     private static Dir cache() throws Exception {
         return Dir.walk("/data/data/" + BuildConfig.APPLICATION_ID + "/cache");
     }
+    /**
+     * PokeDaisy may not have created files/ yet, as on a fresh install that only has preferences.
+     * Its internal-storage marker lives there, so a missing folder means no marker. Any other
+     * failure to look, and either marker that does exist, leaves the save location unconfirmed.
+     */
+    static boolean pokeLocationUnconfirmed(java.util.concurrent.Callable<Boolean> internalMarker,
+            java.util.concurrent.Callable<Boolean> pendingBackup) throws Exception {
+        boolean internal;
+        try {
+            internal = internalMarker.call();
+        } catch (Exception e) {
+            if (!missing(e)) throw e;
+            internal = false;
+        }
+        return internal || pendingBackup.call();
+    }
     private static void settings(String source, String destination, SavePath path) throws Exception {
         if (path.rule() == SaveRules.POKE_PREFS) {
             // AppStorage can permanently switch to internal storage. Android also restores a
             // pending preferences backup on next start. Neither permits assuming the default.
-            try (Dir files = Dir.walk("/data/data/" + path.pkg() + "/files")) {
-                if (stat(files.path + "/storage-internal") != null || stat(source + ".bak") != null)
-                    throw new IOException("Unconfirmed save location");
-            }
+            if (pokeLocationUnconfirmed(() -> {
+                    try (Dir files = Dir.walk("/data/data/" + path.pkg() + "/files")) {
+                        return stat(files.path + "/storage-internal") != null;
+                    }
+                }, () -> stat(source + ".bak") != null))
+                throw new IOException("Unconfirmed save location");
         }
         try (ParcelFileDescriptor input = open(source, O_RDONLY);
              InputStream in = new FileInputStream(input.getFileDescriptor());

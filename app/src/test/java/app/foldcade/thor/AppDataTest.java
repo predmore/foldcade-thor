@@ -28,13 +28,31 @@ public class AppDataTest {
         assertEquals("am kill --user 0 com.pokedaisy.app", Commands.killCached(0, "com.pokedaisy.app").toString());
     }
 
+    @Test public void pokeDaisyWithoutAFilesFolderHasNoInternalMarker() throws Exception {
+        java.util.concurrent.Callable<Boolean> noFiles = () -> { throw new FileNotFoundException("files"); };
+        assertFalse(SaveWorker.pokeLocationUnconfirmed(noFiles, () -> false));
+        assertTrue(SaveWorker.pokeLocationUnconfirmed(noFiles, () -> true));
+        assertTrue(SaveWorker.pokeLocationUnconfirmed(() -> true, () -> false));
+        assertFalse(SaveWorker.pokeLocationUnconfirmed(() -> false, () -> false));
+        assertThrows(IOException.class, () -> SaveWorker.pokeLocationUnconfirmed(
+            () -> { throw new IOException("unreadable"); }, () -> false));
+        assertThrows(SecurityException.class, () -> SaveWorker.pokeLocationUnconfirmed(
+            () -> false, () -> { throw new SecurityException("Unsupported save entry"); }));
+    }
+
     @Test public void pokeDaisyFinishingThreadsKeepTheProcessAlive() throws Exception {
         var process = Files.createTempDirectory("poke-process");
         var task = process.resolve("task");
         var main = task.resolve("100");
         var worker = task.resolve("101");
         try {
-            assertThrows(IOException.class, () -> SaveSignals.pokeCoreActive(process.toFile()));
+            // The process exited between the uid check and the thread list.
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile()));
+            Files.createDirectories(task);
+            assertTrue(task.toFile().setReadable(false));
+            try {
+                assertThrows(IOException.class, () -> SaveSignals.pokeCoreActive(process.toFile()));
+            } finally { task.toFile().setReadable(true); }
             Files.createDirectories(main);
             Files.createDirectory(worker);
             Files.writeString(main.resolve("comm"), "m.pokedaisy.app\n");
