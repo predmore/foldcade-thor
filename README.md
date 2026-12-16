@@ -263,6 +263,7 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 | `fractal.gamepadScreen` | `dev.dfd.fractal` | 10 | Show the GamePad on the second screen in `appSettings.json` |
 | `flycast.vmuPerGame` | `com.flycast.emulator` | 3302 | In `emu.cfg` enable Per Game VMU and turn off physical VMU storage and Auto Load State |
 | `dolphin.analyticsAsked` | `org.dolphinemu.dolphinemu` | 43134 | In Dolphin.ini, set unanswered Analytics PermissionAsked to True and Enabled to False |
+| `eden-duo.updateChecksOff` | `dev.igawa6.edenduo` | 34419784 | Set `duo_update_checks` to false in `shared_prefs/eden_duo_dual_screen.xml` |
 | `eden.updateChecksOff` | `dev.eden.eden_emulator` | 32873047 | In config/config.ini, set Android enable_update_checks and its `\default` marker to false |
 | `hokkaido.updateChecksOff` | `dev.lichii.android` | 34480510 | Same two Android flags in config/config.ini |
 | `ppsspp.updateCheckOff` | `org.ppsspp.ppsspp` | 120040000 | In PSP/SYSTEM/ppsspp.ini, set General CheckForNewVersion to False |
@@ -270,6 +271,10 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 
 From 0.12.0, launch settings require a stopped emulator even with `closeIdle`.
 Foldcade requests updater changes only for builds it installs and updates.
+Opening Eden Duo’s documents provider starts its process. Foldcade requests
+the change before opening that provider and again after closing Duo for setup.
+If Duo is running, the plugin leaves its preferences alone. Restoring an
+implicit default removes only the added key and keeps the last check time.
 The Qt pair must agree. PPSSPP must select the stock primary PSP tree through
 its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`, as
 does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since
@@ -421,6 +426,7 @@ its contents. Only explicit parent folders can be created on the way to it.
 | Dolphin GC | `GC/{USA,EUR,JAP}/Card A/*.gci` | Config and GameSettings INIs |
 | ARMSX2 | `memcards/*.ps2` files and folders | Settings, create BIOS files once |
 | DuckStation | `memcards/*.mcd` | Settings, create BIOS files once |
+| Eden Duo (0.19.0) | Switch titles as below | Same reads as Eden |
 | Eden | Switch titles as below | Same reads as Hokkaido |
 | Swap2-Native (0.17.0) | `saves/<Switch 2 title ID>` | None |
 | Flycast (0.9.0) | `data/<product number>_vmu_save_A1.bin` | Filtered `emu.cfg` |
@@ -588,7 +594,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.17.0 in `app/build.gradle.kts`.
+`versionName` is 0.19.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

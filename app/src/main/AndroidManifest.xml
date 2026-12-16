@@ -9,6 +9,7 @@
         <package android:name="dev.lichii.android" />
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="dev.igawa6.edenduo" />
         <package android:name="aenu.aps3e" />
         <package android:name="aenu.aps3e.premium" />
         <package android:name="xendroid.compose.fork" />

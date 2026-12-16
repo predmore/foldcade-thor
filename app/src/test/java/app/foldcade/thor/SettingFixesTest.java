@@ -17,8 +17,23 @@ public class SettingFixesTest {
         "driver|librar|libretro|cheat|patch|applygamesettings|cheevos|achievements|shader|dir|path|credential",
         Pattern.CASE_INSENSITIVE);
 
+    @Test public void duoUpdatesRoundTripIncludingImplicitDefault() {
+        assertTrue(DUO.launch());
+        assertDestination(DUO, "shared_prefs/eden_duo_dual_screen.xml", Format.PREFS_XML, 0, 0);
+        for (String xml : List.of("<map />", "<map><int name='mode' value='2' /></map>",
+                "<map><long name='duo_update_last_check' value='1797440501610' /></map>",
+                "<map><boolean name='duo_update_checks' value='true' /></map>")) {
+            byte[] original = xml.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Config before = DUO.parse(original);
+            assertTrue(DUO.validInverse(before.value()));
+            Config after = DUO.parse(before.edit(DUO.target()));
+            assertTrue(DUO.right(after));
+            assertArrayEquals(original, after.edit(before.value()));
+        }
+    }
+
     @Test public void aclIsClosedOverBothPackagesAndKeys() {
-        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP, DRIVER), ALL);
+        assertEquals(List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, DUO, HOKKAIDO, PSP, DRIVER), ALL);
         assertDestination(FRACTAL, "files/datastore/appSettings.json", Format.JSON, 0, 0);
         assertDestination(FLYCAST, "files/emu.cfg", Format.INI, 0, 0);
         assertEquals(new java.io.File("/data/data/dev.dfd.fractal/files/datastore/appSettings.json"),
@@ -55,7 +70,7 @@ public class SettingFixesTest {
             }
             for (String pkg : fix.packages()) assertSame(fix, find(fix.id(), pkg));
         }
-        assertEquals(Set.of("CFGKEY_AUTOSAVE_LAUNCH_MODE", "use_rom_dir", "memcard.perGame",
+        assertEquals(Set.of("duo_update_checks", "CFGKEY_AUTOSAVE_LAUNCH_MODE", "use_rom_dir", "memcard.perGame",
             "MemoryCards.Card1Type", "Core.SlotA", "sort_savefiles_enable",
             "sort_savefiles_by_content_enable", "savefiles_in_content_dir",
             "emulationSettings.isPadVisible", "emulationSettings.isPadOnSecondScreen",
