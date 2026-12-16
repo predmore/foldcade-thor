@@ -104,7 +104,7 @@ public class SaveRulesTest {
             assertFalse(base.writable());
             deny(pkg, "../files", "/save", "cache/a", ".foldcade-staging", "files/../../");
         }
-        assertEquals(26, packages.size());
+        assertEquals(27, packages.size());
         for (String id : List.of("primary:Android/data/", "primary:Android/dataXYZ", "primary:Android/data/dev.lichii.android",
                 "primary:Android/data/aenu.aps3e/files/other", "primary:Android/data/unknown", "appdata:/", "android-data"))
             assertThrows(SecurityException.class, () -> SavePath.parse(id));
@@ -199,7 +199,7 @@ public class SaveRulesTest {
         deny(DUCK, "savestates/game", "memcards/game.ps2", "gamesettings/game.bin");
     }
     @Test public void switchTitles() {
-        for (String pkg : List.of("dev.lichii.android", "dev.eden.eden_emulator", "dev.legacy.eden_emulator")) {
+        for (String pkg : List.of("dev.lichii.android", "dev.eden.eden_emulator", "dev.legacy.eden_emulator", "dev.igawa6.edenduo")) {
             unit(pkg, SWITCH, true);
             unit(pkg, "nand/user/save/account/531A300C-16FB-E52A-313F-A3E220BCF1F8/04FFFFFFFFFF0000", true);
             read(pkg, "config/config.ini");

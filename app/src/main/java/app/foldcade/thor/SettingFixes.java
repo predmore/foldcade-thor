@@ -46,10 +46,10 @@ final class SettingFixes {
         }
 
         boolean validInverse(int value) {
-            if (launch()) return LaunchIni.validInverse(this, value);
+            if (launch() && format == Format.INI) return LaunchIni.validInverse(this, value);
             return switch (format) {
                 case EX_CONFIG -> value >= -1 && value <= 3;
-                case PREFS_XML -> value == 1 || (this == MELON && (value == -1 || value == PrefsXml.EMPTY_MAP));
+                case PREFS_XML -> value == 1 || ((this == MELON || this == DUO) && (value == -1 || value == PrefsXml.EMPTY_MAP));
                 case CFG -> value > 0 && value < 8;
                 case JSON -> FractalJson.validInverse(value);
                 case INI -> this == FLYCAST ? value > 0 && value < 8 : value > 0 && value < SettingsIni.values(this).size()
@@ -75,7 +75,7 @@ final class SettingFixes {
         boolean right(Config config) {
             return config.value() == target || SettingsIni.alternate(this, config.value());
         }
-        boolean launch() { return this == ANALYTICS || this == EDEN || this == HOKKAIDO || this == PSP || this == DRIVER; }
+        boolean launch() { return this == ANALYTICS || this == EDEN || this == DUO || this == HOKKAIDO || this == PSP || this == DRIVER; }
         boolean external() { return format == Format.INI || format == Format.CFG; }
         File path(String pkg) {
             if (!packages.contains(pkg)) throw new SecurityException();
@@ -109,6 +109,8 @@ final class SettingFixes {
     private static final List<String> CHECKS = List.of("Android.enable_update_checks", "Android.enable_update_checks\\default");
     static final Fix EDEN = new Fix("eden.updateChecksOff", List.of("dev.eden.eden_emulator"),
         "files/config/config.ini", Format.INI, 32873047, CHECKS, 0, 0);
+    static final Fix DUO = new Fix("eden-duo.updateChecksOff", List.of("dev.igawa6.edenduo"),
+        "shared_prefs/eden_duo_dual_screen.xml", Format.PREFS_XML, 34419784, List.of("duo_update_checks"), 0, 0);
     static final Fix HOKKAIDO = new Fix("hokkaido.updateChecksOff", List.of("dev.lichii.android"),
         "files/config/config.ini", Format.INI, 34480510, CHECKS, 0, 0);
     // The only path either key accepts is Foldcade's own pinned driver file (GpuDrivers), never a caller's.
@@ -117,7 +119,7 @@ final class SettingFixes {
         List.of("GpuDriver.driver_path", "GpuDriver.driver_path\\default"), 0, 0);
     static final Fix PSP = new Fix("ppsspp.updateCheckOff", List.of("org.ppsspp.ppsspp"),
         "PSP/SYSTEM/ppsspp.ini", Format.INI, 120040000, List.of("General.CheckForNewVersion"), 0, 0);
-    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, HOKKAIDO, PSP, DRIVER);
+    static final List<Fix> ALL = List.of(EX, MELON, ARMS, DUCK, DOLPHIN, RETRO, FRACTAL, FLYCAST, ANALYTICS, EDEN, DUO, HOKKAIDO, PSP, DRIVER);
 
     // Only the stock shared PSP tree. A copied INI does not prove which Memory Stick is active.
     static boolean stockStick(String selection) {

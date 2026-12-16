@@ -252,7 +252,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
             SavePath base = SavePath.base(pkg);
             String probe = switch (pkg) {
                 case "dev.lichii.android" -> "config/config.ini";
-                case "dev.eden.eden_emulator", "dev.legacy.eden_emulator" -> "nand/user/save";
+                case "dev.eden.eden_emulator", "dev.legacy.eden_emulator", "dev.igawa6.edenduo" -> "nand/user/save";
                 case "aenu.aps3e", "aenu.aps3e.premium" -> "config/config.yml";
                 case "xendroid.compose.fork" -> "content";
                 case "dev.dfd.fractal" -> "settings.xml";

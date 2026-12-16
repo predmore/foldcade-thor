@@ -27,7 +27,7 @@ final class SaveRules {
     static final java.util.Map<String, String> MARKERS =
         java.util.Map.of("aenu.aps3e", "logs", "aenu.aps3e.premium", "logs");
 
-    static final Rule SWITCH = new Rule(of(LEGACY, "dev.eden.eden_emulator", "dev.legacy.eden_emulator"),
+    static final Rule SWITCH = new Rule(of(LEGACY, "dev.eden.eden_emulator", "dev.legacy.eden_emulator", "dev.igawa6.edenduo"),
         "files", of("config/config.ini", "keys/prod.keys", "nand/system/save/8000000000000010/su/avators/profiles.dat"),
         of(), of(NAND), of(new Unit(PROFILE + "/{hex16}", Kind.DIRECTORY), new Unit(USER + "/{hex16}", Kind.DIRECTORY)),
         of("nand/user", NAND, STORAGE, ACCOUNT, PROFILE, USER), of(), of(),
