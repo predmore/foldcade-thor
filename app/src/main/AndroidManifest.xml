@@ -6,6 +6,7 @@
     <queries>
         <package android:name="com.swap2native" />
         <package android:name="io.github.kyannon.gbads" />
+        <package android:name="io.github.iosue_iulianus.retrods" />
         <package android:name="dev.lichii.android" />
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.legacy.eden_emulator" />

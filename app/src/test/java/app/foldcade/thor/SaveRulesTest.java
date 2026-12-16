@@ -11,8 +11,12 @@ import java.util.*;
 import org.junit.Test;
 
 public class SaveRulesTest {
-    @Test public void gbaDsOnlyExposesItsFolderRecord() throws Exception {
-        String pkg = "io.github.kyannon.gbads";
+    @Test public void dualScreenAppsOnlyExposeTheirFolderRecords() throws Exception {
+        checkFolderRecord("io.github.kyannon.gbads");
+        checkFolderRecord("io.github.iosue_iulianus.retrods");
+    }
+
+    private void checkFolderRecord(String pkg) throws Exception {
         SavePath base = SavePath.base(pkg);
         assertEquals("appdata:" + pkg + "/files", base.id());
         read(pkg, "data-folder.cfg");

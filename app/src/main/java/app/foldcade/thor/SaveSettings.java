@@ -23,7 +23,7 @@ final class SaveSettings {
                 for (String line : decode(bytes).split("\n")) {
                     String text = line.trim();
                     if (!text.isEmpty() && !text.startsWith("#") && !text.matches("data_dir(_now)?\\s*=.*"))
-                        throw new IOException("Unknown GBA DS folder setting");
+                        throw new IOException("Unknown data folder setting");
                 }
                 yield bytes;
             }
