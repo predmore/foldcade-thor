@@ -278,7 +278,9 @@ implicit default removes only the added key and keeps the last check time.
 The Qt pair must agree. PPSSPP must select the stock primary PSP tree through
 its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`, as
 does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since
-it can share that `ppsspp.ini`. Dolphin usage statistics the player turned on
+it can share that `ppsspp.ini`. With PPSSPP Duo installed, the update fix also
+requires a readable Memory Stick setting that points elsewhere. Foldcade checks
+again immediately before replacing the file. Dolphin usage statistics the player turned on
 without answering the prompt also return `unknown` and are never changed.
 No path from an emulator file is followed.
 
