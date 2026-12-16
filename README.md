@@ -271,6 +271,10 @@ lists each fix with at least one eligible version. Older hosts can ignore both.
 
 From 0.12.0, launch settings require a stopped emulator even with `closeIdle`.
 Foldcade requests updater changes only for builds it installs and updates.
+Opening Eden Duo’s documents provider starts its process. Foldcade requests
+the change before opening that provider and again after closing Duo for setup.
+If Duo is running, the plugin leaves its preferences alone. Restoring an
+implicit default removes only the added key and keeps the last check time.
 The Qt pair must agree. PPSSPP must select the stock primary PSP tree through
 its private `files/memstick_dir.txt`. Other Memory Sticks return `unknown`, as
 does any PSP fix while PPSSPP Gold (`org.ppsspp.ppssppgold`) is installed, since

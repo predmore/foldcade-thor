@@ -21,6 +21,7 @@ public class SettingFixesTest {
         assertTrue(DUO.launch());
         assertDestination(DUO, "shared_prefs/eden_duo_dual_screen.xml", Format.PREFS_XML, 0, 0);
         for (String xml : List.of("<map />", "<map><int name='mode' value='2' /></map>",
+                "<map><long name='duo_update_last_check' value='1797440501610' /></map>",
                 "<map><boolean name='duo_update_checks' value='true' /></map>")) {
             byte[] original = xml.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             Config before = DUO.parse(original);
