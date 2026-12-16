@@ -23,11 +23,11 @@ record PrefsXml(byte[] data, String text, String key, int value, int start, int 
     private static final Pattern VALUE = Pattern.compile("\\svalue\\s*=\\s*(['\"])(true|false)\\1");
 
     static boolean defaultSwapSave(byte[] bytes, String title) {
-        if (bytes.length > LIMIT) return false;
+        if (bytes.length > LIMIT) throw new IllegalArgumentException("Oversized preferences");
         try {
             String text = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
             return !validate(null, text).names.contains("folder_save_" + title);
-        } catch (Exception invalid) { return false; }
+        } catch (Exception invalid) { throw new IllegalArgumentException("Invalid preferences", invalid); }
     }
 
     static boolean defaultFlycastHome(byte[] bytes) {

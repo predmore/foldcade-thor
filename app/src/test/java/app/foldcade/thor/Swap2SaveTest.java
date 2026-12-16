@@ -5,7 +5,12 @@ import static org.junit.Assert.*;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, manifest = Config.NONE)
 public class Swap2SaveTest {
     private static final String ID = "04007EF01F8AE000";
     private static final SavePath BASE = SavePath.base("com.swap2native");
@@ -25,10 +30,18 @@ public class Swap2SaveTest {
             assertThrows(SecurityException.class, () -> SavePath.parse(BASE.id() + "/" + path));
     }
 
+    @Test public void unsupportedLayoutIsDistinctFromAnUnverifiedStatus() {
+        var excluded = FoldcadeSavesProvider.statusError(new IllegalStateException(SaveWorker.UNSUPPORTED_SWAP_SAVE));
+        assertFalse(excluded.getBoolean("ok", true));
+        assertEquals("unsupported", excluded.getString("error"));
+        var unknown = FoldcadeSavesProvider.statusError(new IllegalStateException("busy: cannot verify save settings"));
+        assertEquals("busy", unknown.getString("error"));
+    }
+
     @Test public void settingsMustProveDefault() {
         String prefs = "<map><string name=\"folder_save_" + ID + "\">/elsewhere</string></map>";
         assertFalse(PrefsXml.defaultSwapSave(prefs.getBytes(StandardCharsets.UTF_8), ID));
         assertTrue(PrefsXml.defaultSwapSave(prefs.getBytes(StandardCharsets.UTF_8), "0400A3A01EE4C000"));
-        assertFalse(PrefsXml.defaultSwapSave("<map>".getBytes(StandardCharsets.UTF_8), ID));
+        assertThrows(IllegalArgumentException.class, () -> PrefsXml.defaultSwapSave("<map>".getBytes(StandardCharsets.UTF_8), ID));
     }
 }

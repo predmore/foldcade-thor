@@ -98,17 +98,21 @@ public final class SaveWorker {
     private String locks;
     // Swap2-Native 0.2.5-beta, GameActivity.saveDir and SaveStore. A picked
     // folder supersedes this one. Never follow it, or split a two-part save.
+    static final String UNSUPPORTED_SWAP_SAVE = "unsupported: Swap2 save layout";
+
     private void checkSwapSave(SavePath title) throws Exception {
+        boolean custom;
         try (Dir prefs = Dir.walk("/data/data/" + title.pkg() + "/shared_prefs")) {
             String file = prefs.path + "/launcher.xml";
             StructStat entry = stat(file);
             if (stat(file + ".bak") != null || entry != null &&
-                    (!S_ISREG(entry.st_mode) || entry.st_uid != Os.fstat(prefs.fd.getFileDescriptor()).st_uid ||
-                    !PrefsXml.defaultSwapSave(configBytes(file), title.name())))
+                    (!S_ISREG(entry.st_mode) || entry.st_uid != Os.fstat(prefs.fd.getFileDescriptor()).st_uid))
                 throw new IllegalStateException("busy: cannot verify default save");
+            custom = entry != null && !PrefsXml.defaultSwapSave(configBytes(file), title.name());
         } catch (Exception e) {
             throw new IllegalStateException("busy: cannot verify save settings", e);
         }
+        if (custom) throw new IllegalStateException(UNSUPPORTED_SWAP_SAVE);
     }
 
     private SaveBusy busy(SavePath title) throws Exception {
@@ -119,7 +123,7 @@ public final class SaveWorker {
             String prefix = parent.path + "/" + title.name();
             for (String suffix : SaveBusy.JOURNALS) journal |= stat(prefix + suffix) != null;
             if (swap) {
-                if (stat(prefix + "_device") != null) throw new IllegalStateException("busy: separate device save");
+                if (stat(prefix + "_device") != null) throw new IllegalStateException(UNSUPPORTED_SWAP_SAVE);
                 for (String suffix : SaveBusy.JOURNALS) journal |= stat(prefix + "_device" + suffix) != null;
             }
             StructStat lock = stat(prefix + ".lock");

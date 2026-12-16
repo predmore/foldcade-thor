@@ -427,7 +427,8 @@ its contents. Only explicit parent folders can be created on the way to it.
 Swap2-Native (`com.swap2native`) uses one committed directory per title.
 Pass its document ID to `saves.status`. The bridge checks the game activity,
 `:game` process, title lock and recovery markers. It refuses custom save
-locations and separate device saves. It reads preference names internally
+locations and separate device saves with `error=unsupported`. Unreadable or
+invalid settings still return `busy`. It reads preference names internally
 to check the location. Preferences, backups, locks and working copies stay
 outside the tree.
 
