@@ -180,6 +180,71 @@ launch IDs, including Epic’s local ID. `titles` (String[]) contains up to 160 
 units per title. Empty arrays mean no installed games. No accounts, paths or
 save files are returned.
 
+## RetroAchievements sign-in
+
+From 0.16.0, root on Android user 0 adds the `cheevos` capability and
+`cheevosPackages` (String[]), the installed emulators below at or above their
+minimum versionCode. This is the plugin's only credential write. Every other
+surface still filters credentials out.
+
+| Package | Minimum versionCode | File and keys written | Hardcore default |
+| --- | --- | --- | --- |
+| `com.retroarch.aarch64`, `com.retroarch`, `com.retroarch.ra32` | 1763607214 | `files/retroarch.cfg`: `cheevos_username`, `cheevos_token`, `cheevos_enable` | On |
+| `org.ppsspp.ppsspp` | 120040000 | `PSP/SYSTEM/ppsspp.ini` `[Achievements]`: `AchievementsUserName`, `AchievementsEnable`; the token alone in `ppsspp_retroachievements.dat` beside it, as PPSSPP's `NativeSaveSecret` writes it | On |
+| `org.dolphinemu.dolphinemu` | 43134 | `files/Config/RetroAchievements.ini` `[Achievements]`: `Username`, `ApiToken`, `Enabled` | On |
+| `com.flycast.emulator` | 3302 | `files/emu.cfg` `[achievements]`: `UserName`, `Token`, `Enabled` | Off |
+| `com.armsx2`, `com.armsx2.nightly` | 1891 | `achievements.ini` `[Achievements]`: `Username`, `Token`, in the data folder (`systemDir` in `ARMSX2.xml`, else `files`) | Off |
+
+Hardcore and every other setting are never touched. DuckStation encrypts its
+token with a key derived from the username, so it isn't supported.
+
+Both calls take the package as `arg`. `cheevos.status` takes no extras.
+`cheevos.apply` takes exactly two string extras, `user` (2–20 ASCII letters and
+digits, as RetroAchievements allows) and `token` (16–31 letters and digits).
+
+- `cheevos.status` reads the emulator's account.
+- `cheevos.apply` writes only when the emulator has no username, or the same
+  one in any case. It fills in what's missing and turns achievements on. A token
+  is written only where there is none, or where the journal proves the plugin
+  wrote the one there, as when Foldcade's token changed. An emulator holding a
+  token the player got any other way is theirs and isn't changed at all, not
+  even the switch. A missing section or key is appended. Nothing else in the
+  file moves.
+
+There's no sign-out call. Signing out of Foldcade leaves each emulator signed
+in, with the player's own account, and each emulator has its own sign-out.
+
+A reply has these fields:
+- `ok`.
+- `state`:
+  - `signedIn`: a username and a token.
+  - `signedOut`: no token. PPSSPP keeps the username when it signs out.
+  - `missing`: before the emulator writes its settings.
+  - `unknown`: a token with no username that the journal can't prove is the
+    plugin's, or a layout the plugin doesn't edit.
+- `user`: the username the emulator holds, whenever it has one. It's never a token.
+- `changed`: whether this call wrote anything.
+- `version`. Writes refuse with `busy` while any installed variant of the
+emulator runs. Layouts the plugin doesn't edit return `unknown` and are never
+written:
+- duplicate or differently cased sections and keys
+- RetroArch `#include`
+- a custom Flycast home
+- PPSSPP Gold, or a Memory Stick other than the stock one
+- an ARMSX2 `systemDir` outside shared storage
+
+The token reaches only the root worker's private pipe. Exceptions, replies and
+logs never carry it. The journal keeps only a SHA-256 of each token the plugin
+wrote, per package and install, in private no-backup storage, so a refresh can
+recognise its own token. A reinstall resets it, and a journal the plugin can't
+read proves nothing. The worker re-reads every file, checks it against what was
+read before, and refuses while an emulator runs. Replacements keep the owner,
+group, mode, SELinux label and project ID. A created file takes these from a
+sibling the emulator wrote (`ppsspp.ini`, `PCSX2-Android.ini`) and appears with
+`link(2)`, so it never replaces a file.
+Debug builds add status and apply buttons that act as signed debug Foldcade
+with the fake account `FoldcadeQA`.
+
 ## Emulator settings
 
 From 0.5.0, the device authority advertises `settings` with root on Android user
@@ -510,7 +575,7 @@ The app targets API 35, so Foldcade can update it without a prompt on Android 17
 `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
 A deliberate unsigned validation build uses `-PthorAllowUnsigned=true`.
 `versionCode` is the commit count, overridable with `-PthorVersionCode=N`.
-`versionName` is 0.14.0 in `app/build.gradle.kts`.
+`versionName` is 0.16.0 in `app/build.gradle.kts`.
 
 CI runs JVM tests, lint and debug assembly on PRs and main. A pushed `v*` tag
 matching versionName creates the latest full GitHub release with exactly one

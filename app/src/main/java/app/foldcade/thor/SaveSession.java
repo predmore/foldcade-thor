@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 
 /** Owned by the device executor. Only the installed APK path ever enters a shell command. */
 final class SaveSession {
-    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE, DRIVER_WRITE, FIRMWARE;
+    enum Op { STAT, LIST, READ, CHECK, CREATE, MKDIR, DELETE, RENAME, COMMIT, STATUS, BASES, FIX_READ, FIX_WRITE, DRIVER_WRITE, FIRMWARE, CHEEVOS;
         // Verifying project IDs on hundreds of NCAs takes longer than a single save operation.
         int timeoutSeconds() { return this == FIRMWARE ? 60 : 30; }
     }
@@ -49,6 +49,10 @@ final class SaveSession {
                     if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
                     GpuDrivers.Write.decode(arg);
                 }
+                case CHEEVOS -> {
+                    if (!path.equals(SavePath.parse(SavePath.DATA))) throw new SecurityException();
+                    CheevosSignIn.Wire.decode(arg);
+                }
                 case RENAME -> {
                     path.requireWritable();
                     path.parent().child(arg).requireWritable();
@@ -74,6 +78,8 @@ final class SaveSession {
         void send(DataOutputStream out) throws IOException {
             out.writeUTF(op.name()); out.writeUTF(path.id()); out.writeUTF(arg); out.flush();
         }
+        // A sign-in request carries a token. Never print an argument.
+        @Override public String toString() { return "Request[" + op + " " + path.id() + "]"; }
         static Request receive(DataInputStream in) throws IOException {
             return new Request(Op.valueOf(in.readUTF()), SavePath.parse(in.readUTF()), in.readUTF());
         }

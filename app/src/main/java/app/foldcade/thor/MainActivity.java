@@ -50,6 +50,8 @@ public final class MainActivity extends Activity {
             settingCheck("Apply GBC.emu launch mode (close if idle)", "settings.apply");
             settingCheck("Restore GBC.emu launch mode (close if idle)", "settings.restore");
             saveCheck();
+            cheevosCheck("Check RetroAchievements sign-in", CheevosSignIn.STATUS);
+            cheevosCheck("Sign in closed emulators as FoldcadeQA (fake token)", CheevosSignIn.APPLY);
             Button smoke = new Button(this); smoke.setText("Run device checks (debug)"); smoke.setAllCaps(false);
             content.addView(smoke);
             Button apps = new Button(this);
@@ -103,6 +105,23 @@ public final class MainActivity extends Activity {
             button.setEnabled(false);
             controller.submit(() -> {
                 String report = controller.smokeSettings(method);
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) { status.setText(report); button.setEnabled(true); }
+                });
+                return null;
+            });
+        });
+    }
+
+    private void cheevosCheck(String label, String method) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        content.addView(button);
+        button.setOnClickListener(view -> {
+            button.setEnabled(false);
+            controller.submit(() -> {
+                String report = controller.smokeCheevos(method);
                 runOnUiThread(() -> {
                     if (!isDestroyed()) { status.setText(report); button.setEnabled(true); }
                 });

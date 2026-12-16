@@ -118,6 +118,12 @@ final class DeviceController {
                     requireRoot();
                     return settings.run(root, saves, false);
                 }
+                case CheevosSignIn.STATUS, CheevosSignIn.APPLY -> {
+                    CheevosSignIn signIn = CheevosSignIn.validate(context, method, arg, extras, caller);
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return signIn.run(root, saves);
+                }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);
                     if (!rootProbed) probeRoot(false);
@@ -226,6 +232,7 @@ final class DeviceController {
         caps.add("install");
         if (GameNativeLibrary.uid(context) >= 0) caps.add(GameNativeLibrary.METHOD);
         EmulatorSettings.advertise(context, b, caps);
+        CheevosSignIn.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         if (available.hokkaidoInstalled()) caps.add("firmware.hokkaido");
         String[] roots = available.roots();
@@ -335,6 +342,34 @@ final class DeviceController {
                 result = error(e.code, e.getMessage());
             }
             lines.add(pkg + " " + action + " " + result);
+        }
+        String report = String.join("\n", lines);
+        Log.i("FoldcadeThorQA", report);
+        return report;
+    }
+
+    /** Debug only: the real calls, as signed debug Foldcade, with a fixed fake account. */
+    String smokeCheevos(String method) {
+        if (!BuildConfig.DEBUG) return "Unavailable";
+        String caller = "app.foldcade.debug";
+        if (!CallerAuth.allowed(context, caller, null)) return "Install signed debug Foldcade first";
+        Bundle state = handle("state", null, null);
+        String[] packages = state.getStringArray("cheevosPackages");
+        List<String> lines = new ArrayList<>();
+        lines.add("Sign-in " + java.util.Arrays.toString(packages));
+        if (packages != null) for (String pkg : packages) {
+            // As Foldcade would ask: the account and token only to sign in.
+            Bundle extras = null;
+            if (method.equals(CheevosSignIn.APPLY)) {
+                extras = new Bundle();
+                extras.putString("user", "FoldcadeQA");
+                extras.putString("token", "FoldcadeQaToken0");
+            }
+            Bundle reply = handle(method, pkg, extras, caller);
+            lines.add(pkg + " " + method.substring("cheevos.".length()) + " " + (reply.getBoolean("ok")
+                ? reply.getString("state") + " " + reply.getString("user", "") + " changed=" + reply.getBoolean("changed")
+                    + " running=" + reply.getBoolean("running")
+                : reply.getString("error") + " " + reply.getString("message")));
         }
         String report = String.join("\n", lines);
         Log.i("FoldcadeThorQA", report);

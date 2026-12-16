@@ -144,7 +144,7 @@ final class SettingJournal {
         writer.write(journal, record.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void write(File file, byte[] bytes) throws Exception {
+    static void write(File file, byte[] bytes) throws Exception {
         File dir = file.getParentFile();
         Files.createDirectories(dir.toPath());
         File temp = File.createTempFile("pending-", ".tmp", dir);
