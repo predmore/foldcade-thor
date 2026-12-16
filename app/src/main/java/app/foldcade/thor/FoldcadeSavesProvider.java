@@ -210,8 +210,7 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
         if (installed && root.equals("granted")) {
             try { b = execute(Op.STATUS, scope, title == null ? "" : title).busy(); }
             catch (IllegalStateException e) {
-                if ("fuse".equals(e.getMessage())) return DeviceController.error("fuse", "FUSE-BPF unavailable");
-                return DeviceController.error("busy", "Cannot verify save status");
+                return statusError(e);
             }
         }
         Bundle result = new Bundle();
@@ -220,6 +219,13 @@ public final class FoldcadeSavesProvider extends DocumentsProvider {
             else result.putString(key, (String) value);
         });
         return result;
+    }
+
+    static Bundle statusError(IllegalStateException e) {
+        if ("fuse".equals(e.getMessage())) return DeviceController.error("fuse", "FUSE-BPF unavailable");
+        if (SaveWorker.UNSUPPORTED_SWAP_SAVE.equals(e.getMessage()))
+            return DeviceController.error("unsupported", "Unsupported Swap2 save layout");
+        return DeviceController.error("busy", "Cannot verify save status");
     }
 
     /** Called only on the local provider instance by the debug status page. No Binder route. */

@@ -55,7 +55,10 @@ final class SaveSession {
                 }
                 case RENAME -> {
                     path.requireWritable();
-                    path.parent().child(arg).requireWritable();
+                    SavePath target = path.parent().child(arg);
+                    target.requireWritable();
+                    if (path.rule() == SaveRules.SWAP2 && !path.unit().equals(target.unit()))
+                        throw new SecurityException("Cannot rename a title");
                 }
                 case CREATE, CHECK, COMMIT -> {
                     if (!path.createOnly()) path.requireWritable();
