@@ -49,6 +49,10 @@ final class DeviceController {
         b.putStringArray("savePackages", new String[0]);
         b.putStringArray("capabilities", new String[0]); return b;
     }
+    static boolean canStopIdle(SaveBusy state) {
+        return state != null && !state.activity() && !state.game() && !state.open() && !state.running() && !state.journal();
+    }
+
     static boolean bool(Bundle b, String key, boolean fallback) throws Failure {
         if (b == null || !b.containsKey(key)) return fallback;
         Object value = b.get(key);
@@ -123,6 +127,33 @@ final class DeviceController {
                     if (!rootProbed) probeRoot(false);
                     requireRoot();
                     return signIn.run(root, saves);
+                }
+                case "app.stopIdle" -> {
+                    if (arg == null || !SaveRules.POKE_PREFS.packages().contains(arg))
+                        throw new Failure("bad_request", "Unsupported player");
+                    AppAccess app = AppAccess.validate(context, "app.stop", arg, null, caller);
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    // The game can be paused underneath Home. A process check alone cannot
+                    // distinguish that from a cached process left behind by Close game.
+                    SaveBusy busy;
+                    try {
+                        busy = saves.run(context, new SaveSession.Request(SaveSession.Op.STATUS, SavePath.base(arg), "")).busy();
+                    } catch (java.io.IOException e) {
+                        throw new Failure("busy", "Cannot check the game");
+                    }
+                    if (!canStopIdle(busy)) throw new Failure("busy", "Game is still open");
+                    // Only Android's background kill is allowed here. Never force-stop a new foreground task.
+                    execute(killCached(app.user(), app.pkg()));
+                    // am kill can return before the process exits. Only repeat the observation.
+                    AppAccess status = AppAccess.validate(context, "app.status", arg, null, caller);
+                    long deadline = android.os.SystemClock.elapsedRealtime() + 1000;
+                    Bundle reply = status.run(root);
+                    while (reply.getBoolean("running") && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        android.os.SystemClock.sleep(75);
+                        reply = status.run(root);
+                    }
+                    return reply;
                 }
                 case "app.grant", "app.status", "app.stop" -> {
                     AppAccess app = AppAccess.validate(context, method, arg, extras, caller);

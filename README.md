@@ -65,7 +65,10 @@ return `ok` and one boolean on success. No thor-features module is required.
   Foldcade itself. Android applies this grant to the app's UID.
 - `app.status` takes a package name as its argument. It returns `running` if
   any process has that exact name or starts with the name followed by `:`.
-  For GBA DS and RetroDS it also returns `files`, whether All files access is granted.
+  For GBA DS, RetroDS and PokeDaisy it also returns `files`, whether All files access is granted.
+- `app.stopIdle` checks that PokeDaisy has no activity, active emulator or link
+  thread, or open battery file. It asks Android to kill only the background
+  process and checks for exit for up to a second.
 - `app.stop` takes the same argument, force-stops the app and returns
   `running=false`. If a matching process remains, the call returns `failed`.
   The current Home app and `com.topjohnwu.magisk` are protected from stop.
@@ -380,6 +383,10 @@ The system picker sees no roots.
   Settings stay read-only. From 0.11.0, only the M64Plus saves below are writable.
 
 ### Private save locations
+
+PokeDaisy exposes only `files/saves/*.sav` and `*.srm` for writing. Its read-only
+`shared_prefs/pokedaisy.xml` exposes only save folder choices and the Sync saves switch. Internal storage
+fallback and pending preferences recovery block sync.
 
 GBA DS and RetroDS expose only `files/data-folder.cfg` in `appdata`, read-only. Foldcade
 checks the current and requested data folders before syncing shared saves.

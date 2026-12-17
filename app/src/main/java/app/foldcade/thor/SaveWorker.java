@@ -190,7 +190,7 @@ public final class SaveWorker {
                 }
             }
         }
-        boolean open = SaveSignals.open(path, uid);
+        boolean open = SaveSignals.batteryInUse(path, uid);
         SaveBusy legacy = path.legacy() ? banana(pkg) : new SaveBusy(false, null, false, false);
         game = legacy.withSignals(playing, open, SaveBusy.anyActivity(dump, pkg));
     }
@@ -869,6 +869,13 @@ public final class SaveWorker {
             inspect(path);
             return new Reply(List.of(), status(path, arg));
         }
+        // PokeDaisy keeps the battery mapped. Refuse a snapshot or placement while any
+        // of its processes can still flush it, even after the activity has disappeared.
+        if (SaveRules.POKE_PREFS.packages().contains(path.pkg()) && (write || op == Op.READ)) {
+            try (Dir owner = Dir.walk("/data/data/" + path.pkg())) {
+                requireStopped(path.pkg(), Os.fstat(owner.fd.getFileDescriptor()).st_uid);
+            }
+        }
         if (write) checkWrite(path);
         else if (path.title() != null) busy(path.title()).check(false);
         if (op == Op.LIST) {
@@ -965,7 +972,33 @@ public final class SaveWorker {
     private static Dir cache() throws Exception {
         return Dir.walk("/data/data/" + BuildConfig.APPLICATION_ID + "/cache");
     }
+    /**
+     * PokeDaisy may not have created files/ yet, as on a fresh install that only has preferences.
+     * Its internal-storage marker lives there, so a missing folder means no marker. Any other
+     * failure to look, and either marker that does exist, leaves the save location unconfirmed.
+     */
+    static boolean pokeLocationUnconfirmed(java.util.concurrent.Callable<Boolean> internalMarker,
+            java.util.concurrent.Callable<Boolean> pendingBackup) throws Exception {
+        boolean internal;
+        try {
+            internal = internalMarker.call();
+        } catch (Exception e) {
+            if (!missing(e)) throw e;
+            internal = false;
+        }
+        return internal || pendingBackup.call();
+    }
     private static void settings(String source, String destination, SavePath path) throws Exception {
+        if (path.rule() == SaveRules.POKE_PREFS) {
+            // AppStorage can permanently switch to internal storage. Android also restores a
+            // pending preferences backup on next start. Neither permits assuming the default.
+            if (pokeLocationUnconfirmed(() -> {
+                    try (Dir files = Dir.walk("/data/data/" + path.pkg() + "/files")) {
+                        return stat(files.path + "/storage-internal") != null;
+                    }
+                }, () -> stat(source + ".bak") != null))
+                throw new IOException("Unconfirmed save location");
+        }
         try (ParcelFileDescriptor input = open(source, O_RDONLY);
              InputStream in = new FileInputStream(input.getFileDescriptor());
              ParcelFileDescriptor output = open(destination, O_WRONLY);

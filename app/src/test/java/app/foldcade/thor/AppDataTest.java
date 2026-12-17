@@ -7,17 +7,104 @@ import static org.junit.Assert.*;
 
 import java.io.*;
 import java.util.List;
+import java.nio.file.Files;
 import org.junit.Test;
 
 public class AppDataTest {
     private static final String MELON = "me.magnum.melonds";
     private static final SavePath PREFS = SavePath.parse("appdata:" + MELON + "/shared_prefs/" + MELON + "_preferences.xml");
 
+    @Test public void onlyAnIdlePlayerCanBeStoppedForSaveSync() {
+        SaveBusy idle = new SaveBusy(false, null, false, false);
+        assertTrue(DeviceController.canStopIdle(idle));
+        assertFalse(DeviceController.canStopIdle(null));
+        for (String activity : List.of("LibraryActivity", "LinkActivity", "SaveEditorActivity")) {
+            String dump = "ActivityRecord{123 u0 com.pokedaisy.app/." + activity + " t42}";
+            assertFalse(DeviceController.canStopIdle(idle.withSignals(false, false,
+                SaveBusy.anyActivity(dump, "com.pokedaisy.app"))));
+        }
+        assertFalse(DeviceController.canStopIdle(idle.withSignals(true, false, true)));
+        assertFalse(DeviceController.canStopIdle(idle.withSignals(false, true, false)));
+        assertEquals("am kill --user 0 com.pokedaisy.app", Commands.killCached(0, "com.pokedaisy.app").toString());
+    }
+
+    @Test public void pokeDaisyWithoutAFilesFolderHasNoInternalMarker() throws Exception {
+        java.util.concurrent.Callable<Boolean> noFiles = () -> { throw new FileNotFoundException("files"); };
+        assertFalse(SaveWorker.pokeLocationUnconfirmed(noFiles, () -> false));
+        assertTrue(SaveWorker.pokeLocationUnconfirmed(noFiles, () -> true));
+        assertTrue(SaveWorker.pokeLocationUnconfirmed(() -> true, () -> false));
+        assertFalse(SaveWorker.pokeLocationUnconfirmed(() -> false, () -> false));
+        assertThrows(IOException.class, () -> SaveWorker.pokeLocationUnconfirmed(
+            () -> { throw new IOException("unreadable"); }, () -> false));
+        assertThrows(SecurityException.class, () -> SaveWorker.pokeLocationUnconfirmed(
+            () -> false, () -> { throw new SecurityException("Unsupported save entry"); }));
+    }
+
+    @Test public void pokeDaisyFinishingThreadsKeepTheProcessAlive() throws Exception {
+        var process = Files.createTempDirectory("poke-process");
+        var task = process.resolve("task");
+        var main = task.resolve("100");
+        var worker = task.resolve("101");
+        try {
+            // The process exited between the uid check and the thread list.
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile()));
+            Files.createDirectories(task);
+            assertTrue(task.toFile().setReadable(false));
+            try {
+                assertThrows(IOException.class, () -> SaveSignals.pokeCoreActive(process.toFile()));
+            } finally { task.toFile().setReadable(true); }
+            Files.createDirectories(main);
+            Files.createDirectory(worker);
+            Files.writeString(main.resolve("comm"), "m.pokedaisy.app\n");
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile())); // second thread exited
+            for (String name : List.of("pokedaisy-emu", "pokedaisy-link", "pokedaisy-link-", "pokedaisy-link-close")) {
+                Files.writeString(worker.resolve("comm"), name + "\n");
+                assertTrue(SaveSignals.pokeCoreActive(process.toFile()));
+            }
+            Files.writeString(worker.resolve("comm"), "RenderThread\n");
+            assertFalse(SaveSignals.pokeCoreActive(process.toFile()));
+        } finally {
+            for (var path : List.of(worker.resolve("comm"), main.resolve("comm"), worker, main, task, process))
+                Files.deleteIfExists(path);
+        }
+    }
+
+    @Test public void pokeDaisySharesOnlyBatteryFilesAndFolderChoices() throws Exception {
+        String pkg = "com.pokedaisy.app";
+        SavePath saves = SavePath.base(pkg).child("saves");
+        for (String name : List.of("Game.sav", "Game.srm")) {
+            SavePath battery = saves.child(name);
+            assertTrue(battery.writable());
+            assertTrue(battery.permits(false));
+            assertFalse(battery.permits(true));
+        }
+        assertThrows(SecurityException.class, () -> saves.child("Game.state"));
+        assertThrows(SecurityException.class, () -> SavePath.base(pkg).child("states"));
+        String xml = "<map><string name='account'>private</string><string name='romsavedir_A&amp;B.gba'>/sdcard/Games</string></map>";
+        assertEquals("<map><string name=\"romsavedir_A&amp;B.gba\">/sdcard/Games</string></map>",
+            new String(SaveSettings.read(new ByteArrayInputStream(xml.getBytes(UTF_8)),
+                SavePath.privateBase(pkg).child("pokedaisy.xml")), UTF_8));
+    }
+
+    @Test public void pokeDaisyKeepsTheFolderOrderAndRejectsAmbiguousSettings() throws Exception {
+        SavePath prefs = SavePath.privateBase("com.pokedaisy.app").child("pokedaisy.xml");
+        String one = "<string name='saves_dir_override'>/storage/emulated/0/Saves</string>";
+        String extra = "<string name='extra_save_dirs'>/games/a&#10;/games/b</string>";
+        String cloud = "<boolean name='cloud_sync_saves' value='false'/>";
+        String xml = "<map>" + one + extra + cloud + "</map>";
+        assertEquals(xml.replace("'", "\""), new String(SaveSettings.read(new ByteArrayInputStream(xml.getBytes(UTF_8)), prefs), UTF_8));
+        for (String invalid : List.of(cloud + cloud, cloud.replace("false", "yes"), one + one, one.replace("/storage", "relative"), one.replace("/0/", "/../"))) {
+            byte[] bytes = ("<map>" + invalid + "</map>").getBytes(UTF_8);
+            assertThrows(IOException.class, () -> SaveSettings.read(new ByteArrayInputStream(bytes), prefs));
+        }
+    }
+
     @Test public void onlyTheExactPrivateFileIsReadable() {
         for (SaveRules.Rule rule : SaveRules.PRIVATE) for (String pkg : rule.packages()) {
             if (rule == SaveRules.M64) continue; // Mixed private access is covered below.
             String rel = switch (pkg) {
                 case "com.armsx2", "com.armsx2.nightly", "come.nanodata.armsx2" -> "shared_prefs/ARMSX2.xml";
+                case "com.pokedaisy.app" -> "shared_prefs/pokedaisy.xml";
                 case "io.github.kyannon.gbads", "io.github.iosue_iulianus.retrods" -> "files/data-folder.cfg";
                 case "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppssppduo" -> "files/memstick_dir.txt";
                 case "me.magnum.melonds", "me.magnum.melonds.nightly", "org.azahar_emu.azahar",
