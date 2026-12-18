@@ -7,7 +7,7 @@ buildscript {
             add("classpath", "org.bitbucket.b_c:jose4j:0.9.7")
             add("classpath", "org.bouncycastle:bcpkix-jdk18on:1.87")
             add("classpath", "org.bouncycastle:bcprov-jdk18on:1.87")
-            add("classpath", "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+            add("classpath", "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
             add("classpath", "org.jdom:jdom2:2.0.6.1")
         }
     }
