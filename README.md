@@ -168,6 +168,37 @@ checks the package UID, refuses running Hokkaido processes, and uses the save
 bridge’s ownership, mode, SELinux and project ID rules. Banana Native uses
 neither location.
 
+## Banana Native shaders
+
+From 0.23.0, `shaders` is available with root and Hokkaido installed and
+enabled, with Banana Native’s launcher (`dev.nxnative.android.MainActivity`)
+in it. Banana Native builds a missing shader the first time a game asks for it,
+and the scene can stay black until it is ready. Its launcher can build the
+whole set ahead of time (game page › Storage › Prepare again › Build shaders).
+These two calls only help Foldcade send the player there.
+
+- `shaders.status` takes a title ID as `arg` (16 uppercase hex digits) and no
+  extras. It reads the default pack folder,
+  `Android/data/dev.lichii.android/files/packs/<title>`, and returns `ok=true`
+  with `state`:
+  - `none`: no folder or no `pack.tsv`. The game was never prepared, or another
+    engine plays it.
+  - `partial`: a pack without the full library. The shaders built during play
+    (`shaders/layer/`) don’t count.
+  - `full`: a nonempty regular `shaders/v-<version>/dmsh_vk.lib`. Banana Native
+    reads only the library of its own shader version. Its newest play-time folder,
+    `shaders/layer/lib/v-<version>`, names the version it last played with, so after
+    an update changes the version, an older full library reads as `partial`. A pack
+    with no play-time folder counts any full library.
+- `shaders.open` takes no `arg` and exactly one int extra, `display`: a display
+  that exists now. It opens Banana Native’s launcher there with `am start` and
+  returns `ok=true` once Android confirms the start.
+
+Banana Native drops every launcher extra another app sends unless the player
+turns on its ADB control, so the plugin passes none, and it never writes to the
+pack. A pack moved with Banana Native’s Pick another pack folder reads as
+`none`. Failures are `bad_request`, `unsupported`, `no_root` and `failed`.
+
 ## GameNative library
 
 With root and `app.gamenative` enabled for Android user 0, the device provider
@@ -542,6 +573,8 @@ appops set --user <id> <package> GET_USAGE_STATS|WRITE_SETTINGS allow
 appops set --user <id> --uid <package> MANAGE_EXTERNAL_STORAGE allow
 ps -A -o UID,NAME                     # only the package's uid in this user counts
 am force-stop --user <id> <package>
+am start --user <id> --display <runtime-id> -n dev.lichii.android/dev.nxnative.android.MainActivity
+su -t 0 -c '<fixed read-only test of packs/<title>/pack.tsv and shaders/v-*/dmsh_vk.lib>'
 /system/bin/cat <private-cache-apk> | /system/bin/pm install -r -i <caller> --user <id> -S <bytes>
 fanctl get
 fanctl quiet|balanced|performance

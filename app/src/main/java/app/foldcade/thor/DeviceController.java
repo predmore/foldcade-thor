@@ -107,6 +107,20 @@ final class DeviceController {
                     requireRoot();
                     return HokkaidoFirmware.handle(context, saves, method, arg, extras);
                 }
+                case BananaShaders.STATUS -> {
+                    String title = BananaShaders.title(arg, extras);
+                    if (!BananaShaders.available(context)) throw new Failure("unsupported", "Banana Native unavailable");
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return BananaShaders.status(root, title);
+                }
+                case BananaShaders.OPEN -> {
+                    int display = BananaShaders.display(context, arg, extras);
+                    if (!BananaShaders.available(context)) throw new Failure("unsupported", "Banana Native unavailable");
+                    if (!rootProbed) probeRoot(false);
+                    requireRoot();
+                    return BananaShaders.open(root, display);
+                }
                 case GameNativeLibrary.METHOD -> {
                     if (arg != null || (extras != null && !extras.isEmpty()))
                         throw new Failure("bad_request", "Library takes no arguments");
@@ -266,6 +280,7 @@ final class DeviceController {
         CheevosSignIn.advertise(context, b, caps);
         SaveSession.Available available = saves.available(context);
         if (available.hokkaidoInstalled()) caps.add("firmware.hokkaido");
+        if (BananaShaders.available(context)) caps.add(BananaShaders.CAPABILITY);
         String[] roots = available.roots();
         b.putStringArray("savePackages", available.packages());
         if (roots.length > 0) caps.add("saves");

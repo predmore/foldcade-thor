@@ -109,6 +109,17 @@ public final class Commands {
         return new Command("/system/bin/cat " + path + " | /system/bin/pm install -r -i " + caller
             + " --user " + user + " -S " + size, 180_000);
     }
+    /** Read-only: whether Banana Native's pack for a validated title has its full shader library. */
+    static Command bananaShaders(String title) {
+        // As in SaveSession, use the global mount namespace, where the pack's lower path is reachable.
+        return new Command("su -t 0 -c '" + BananaShaders.statusScript(title) + "'");
+    }
+    /** Banana Native's launcher, bare, on a display that exists. No extras: Banana ignores them from other apps. */
+    static Command bananaLauncher(int user, int display) {
+        if (user < 0 || display < 0) throw new IllegalArgumentException("Invalid launcher target");
+        return new Command("am start --user " + user + " --display " + display + " -n "
+            + BananaShaders.PKG + "/" + BananaShaders.LAUNCHER);
+    }
     static Command killCached(int user, String pkg) {
         return new Command("am kill" + target(user, pkg, false));
     }
